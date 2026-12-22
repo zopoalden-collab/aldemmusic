@@ -13,62 +13,95 @@ jobs:
       - name: Descargar codigo
         uses: actions/checkout@v4
 
-      - name: Inspeccionar fluidez
+      - name: Inspeccionar fluidez Android
         run: |
           python3 - <<'EOF'
           import pathlib
 
-          # 1) build.gradle de androidApp (buildTypes, signing, splits, flavor)
-          for g in ["androidApp/build.gradle.kts", "androidApp/build.gradle"]:
-            p = pathlib.Path(g)
-            if p.exists():
-              print(f"=== [GRADLE] {g} ===")
-              lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
-              for i, l in enumerate(lines[:140]):
-                print(f"{i+1}: {l[:160]}")
-              if len(lines) > 140:
-                print(f"... ({len(lines)} lineas totales)")
+          # 1) Resto de androidApp/build.gradle.kts (lineas 141 al final)
+          g = pathlib.Path("androidApp/build.gradle.kts")
+          if g.exists():
+            lines = g.read_text(encoding="utf-8", errors="ignore").splitlines()
+            print(f"=== [GRADLE 141+] {g} ({len(lines)} lineas) ===")
+            for i in range(140, len(lines)):
+              print(f"{i+1}: {lines[i][:160]}")
 
-          # 2) MainActivity.kt (inicio y setContent)
+          # 2) Reglas actuales de ProGuard/R8 (ultimas 25 lineas)
+          pr = pathlib.Path("androidApp/proguard-rules.pro")
+          if pr.exists():
+            plines = pr.read_text(encoding="utf-8", errors="ignore").splitlines()
+            print(f"\n=== [PROGUARD] {pr} ({len(plines)} lineas) ===")
+            for i, l in enumerate(plines[-25:], start=max(1, len(plines) - 24)):
+              print(f"{i}: {l[:160]}")
+
+          # 3) Resto de MainActivity.kt (lineas 141 al final)
           ma = pathlib.Path("androidApp/src/main/java/com/maxrave/simpmusic/MainActivity.kt")
           if ma.exists():
-            print(f"\n=== [MAIN] {ma} ===")
             lines = ma.read_text(encoding="utf-8", errors="ignore").splitlines()
-            for i, l in enumerate(lines[:140]):
-              print(f"{i+1}: {l[:160]}")
-            print(f"... ({len(lines)} lineas totales)")
+            print(f"\n=== [MAIN 141+] {ma} ({len(lines)} lineas) ===")
+            for i in range(140, len(lines)):
+              print(f"{i+1}: {lines[i][:160]}")
 
-          # 3) Archivos de reproductor, buffer, cache y precarga de siguiente pista
+          # 4) Modulos de media del repo
+          print("\n=== [MEDIA MODULES] ===")
+          for p in sorted(pathlib.Path(".").glob("core/media/**/build.gradle.kts")):
+            print(f"MOD: {p}")
+
+          # 5) Archivos clave Android/commonMain (sin iOS ni PC)
+          skip_parts = (".git", "build", ".gradle", "iosMain", "jvmMain", "media-jvm-mpv", "desktopApp")
+          print("\n=== [ANDROID PLAYER FILES] ===")
+          fc = 0
+          for f in sorted(pathlib.Path(".").rglob("*.kt")):
+            if any(x in f.parts for x in skip_parts):
+              continue
+            low = str(f).lower()
+            if any(k in low for k in ("exo", "media3", "loadcontrol", "mediacache", "audiocache", "service")):
+              if "mediaservice" in low or "media3" in low or "exo" in low or "cache" in low or "loadcontrol" in low:
+                print(f"FILE: {f}")
+                fc += 1
+                if fc >= 30:
+                  print("... (limite 30 archivos)")
+                  break
+
+          # 6) Buffer, cache, LoadControl y precarga SOLO en Android/commonMain
           terms = [
               "DefaultLoadControl",
               "setBufferDurationsMs",
+              "setPrioritizeTimeOverSizeThresholds",
               "SimpleCache",
-              "ResolvingDataSource",
+              "LeastRecentlyUsedCacheEvictor",
               "CacheDataSource",
-              "onMediaItemTransition",
-              "preload",
+              "ResolvingDataSource",
+              "ExoPlayer.Builder",
               "prefetch",
+              "preload",
               "prepareNext",
-              "getStream",
+              "setSeekBackIncrementMs",
+              "setAudioAttributes",
+              "playerCache",
+              "downloadCache",
           ]
-          print("\n=== [PLAYER/CACHE] Coincidencias ===")
+          print("\n=== [ANDROID BUFFER / CACHE] ===")
           shown = 0
           for f in sorted(pathlib.Path(".").rglob("*.kt")):
-            if any(x in f.parts for x in (".git", "build", ".gradle")):
+            if any(x in f.parts for x in skip_parts):
               continue
             try:
               lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
             except Exception:
               continue
             for i, l in enumerate(lines):
-              if l.strip().startswith("import "):
+              st = l.strip()
+              if st.startswith("import ") or st.startswith("//"):
                 continue
               if any(t in l for t in terms):
-                print(f"{f}:{i+1}: {l.strip()[:150]}")
+                print(f"{f}:{i+1}: {st[:150]}")
                 shown += 1
-                if shown >= 55:
-                  print("... (limite de 55 lineas)")
-                  raise SystemExit(0)
+                if shown >= 70:
+                  print("... (limite 70 lineas)")
+                  break
+            if shown >= 70:
+              break
           EOF
 
       - name: Instalar Java 21
