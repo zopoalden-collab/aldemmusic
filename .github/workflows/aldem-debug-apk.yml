@@ -13,53 +13,6 @@ jobs:
       - name: Descargar codigo
         uses: actions/checkout@v4
 
-      - name: Buscar Settings exacto
-        run: |
-          python3 - <<'EOF'
-          import pathlib
-
-          targets = [
-              ("HELP_SECTION", "help_and_feedback", 5, 95),
-              ("HELP_DISCORD", "help_discord_description", 5, 25),
-              ("HELP_REDDIT", "help_reddit_description", 5, 25),
-              ("HELP_BUG", "help_report_bug", 5, 20),
-              ("BLOG_CALL", "BlogPromoDialog", 8, 12),
-              ("MODIFIED_CHECK", "modified_build_message", 8, 15),
-          ]
-
-          seen = set()
-          for label, needle, before, after in targets:
-            hits = 0
-            for f in sorted(pathlib.Path(".").rglob("*.kt")):
-              if any(p in f.parts for p in (".git", "build", ".gradle")):
-                continue
-              try:
-                lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
-              except Exception:
-                continue
-              for i, line in enumerate(lines):
-                if needle not in line:
-                  continue
-                s = line.strip()
-                if s.startswith("import "):
-                  continue
-                if needle == "BlogPromoDialog" and f.name == "BlogPromoDialog.kt":
-                  continue
-                if (f, i) in seen:
-                  continue
-                hits += 1
-                print(f"\n=== [{label}] {f}:{i+1} ===")
-                start = max(0, i - before)
-                end = min(len(lines), i + after + 1)
-                for j in range(start, end):
-                  if (f, j) not in seen:
-                    mark = ">>" if j == i else "  "
-                    print(f"{mark} {j+1}: {lines[j][:180]}")
-                    seen.add((f, j))
-            if hits == 0:
-              print(f"\n=== [{label}] ya mostrado arriba o sin coincidencias ===")
-          EOF
-
       - name: Instalar Java 21
         uses: actions/setup-java@v4
         with:
@@ -159,6 +112,104 @@ jobs:
               print("Manifest actualizado:", flags_hit)
           EOF
 
+      - name: Quitar aviso y HELP & FEEDBACK
+        run: |
+          python3 - <<'EOF'
+          import pathlib, re
+
+          def find_matching_close(text, start_idx, open_ch, close_ch):
+            depth = 0
+            in_str = False
+            esc = False
+            started = False
+            i = start_idx
+            while i < len(text):
+              ch = text[i]
+              if in_str:
+                if esc:
+                  esc = False
+                elif ch == "\\":
+                  esc = True
+                elif ch == '"':
+                  in_str = False
+              else:
+                if ch == "/" and i + 1 < len(text) and text[i + 1] == "/":
+                  nl = text.find("\n", i)
+                  i = len(text) if nl == -1 else nl
+                  continue
+                if ch == "/" and i + 1 < len(text) and text[i + 1] == "*":
+                  ec = text.find("*/", i + 2)
+                  i = len(text) if ec == -1 else ec + 2
+                  continue
+                if ch == '"':
+                  in_str = True
+                elif ch == open_ch:
+                  depth += 1
+                  started = True
+                elif ch == close_ch and started:
+                  depth -= 1
+                  if depth == 0:
+                    return i + 1
+              i += 1
+            return -1
+
+          # 1) SettingScreen.kt: quitar HELP & FEEDBACK (Discord, Report a bug, Reddit)
+          ss = pathlib.Path("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt")
+          if ss.exists():
+            txt = ss.read_text(encoding="utf-8")
+            pos = txt.find("Res.string.help_and_feedback")
+            if pos != -1:
+              sg = txt.rfind("SettingGroup(", 0, pos)
+              if sg != -1 and (pos - sg) < 120:
+                end = find_matching_close(txt, sg, "{", "}")
+                block = txt[sg:end] if end != -1 else ""
+                if end != -1 and "HelpLinks.DISCORD" in block and "HelpLinks.REDDIT" in block and "login_sync_section" not in block:
+                  ss.write_text(txt[:sg] + txt[end:], encoding="utf-8")
+                  print("OK SettingScreen: bloque HELP & FEEDBACK eliminado")
+                else:
+                  print("AVISO SettingScreen: no coincidio verificacion del bloque", sg, end)
+              else:
+                print("AVISO SettingScreen: SettingGroup no encontrado cerca de help_and_feedback")
+            else:
+              print("AVISO SettingScreen: help_and_feedback no encontrado")
+
+          # 2) HomeScreen.kt: quitar menu Help & feedback, bloquear HelpFeedbackSheet y desactivar BlogPromoDialog
+          hs = pathlib.Path("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/HomeScreen.kt")
+          if hs.exists():
+            txt = hs.read_text(encoding="utf-8")
+            pos = txt.find("Res.string.help_and_feedback")
+            if pos != -1:
+              dm = txt.rfind("DropdownMenuItem(", 0, pos)
+              if dm != -1 and (pos - dm) < 160:
+                end = find_matching_close(txt, dm, "(", ")")
+                block = txt[dm:end] if end != -1 else ""
+                if end != -1 and "showHelp = true" in block and "signedIn" not in block:
+                  txt = txt[:dm] + txt[end:]
+                  print("OK HomeScreen: DropdownMenuItem Help & feedback eliminado")
+                else:
+                  print("AVISO HomeScreen: no coincidio verificacion de DropdownMenuItem", dm, end)
+              else:
+                print("AVISO HomeScreen: DropdownMenuItem no encontrado cerca de help_and_feedback")
+
+            txt, n_help = re.subn(r"\bif\s*\(\s*showHelp\s*\)", "if (false && showHelp)", txt)
+            txt, n_blog_set = re.subn(r"\bshowBlogPromoDialog\s*=\s*true\b", "showBlogPromoDialog = false", txt)
+            txt, n_blog_if = re.subn(r"\bif\s*\(\s*showBlogPromoDialog\s*\)", "if (false && showBlogPromoDialog)", txt)
+            print(f"OK HomeScreen flags -> showHelp:{n_help}, blogSet:{n_blog_set}, blogIf:{n_blog_if}")
+            hs.write_text(txt, encoding="utf-8")
+
+          # 3) MainActivity.kt: desactivar Blog RSS Worker
+          ma = pathlib.Path("androidApp/src/main/java/com/maxrave/simpmusic/MainActivity.kt")
+          if ma.exists():
+            txt = ma.read_text(encoding="utf-8")
+            pat = r"(blogNotificationEnabled\.collect\s*\{\s*enabled\s*->\s*if\s*\()enabled\s*==\s*DataStoreManager\.TRUE(\s*\))"
+            new_txt, n_rss = re.subn(pat, r"\1false && enabled == DataStoreManager.TRUE\2", txt)
+            if n_rss > 0:
+              ma.write_text(new_txt, encoding="utf-8")
+              print("OK MainActivity: Blog RSS Worker desactivado:", n_rss)
+            else:
+              print("AVISO MainActivity: no se encontro blogNotificationEnabled")
+          EOF
+
       - name: Dar permiso a gradlew
         run: chmod +x gradlew
 
@@ -170,3 +221,4 @@ jobs:
         with:
           name: AldemMusic-debug-apk
           path: androidApp/build/outputs/apk/debug/*.apk
+
