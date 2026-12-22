@@ -1,202 +1,680 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+  <title>Alden Intro</title>
   <style>
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0; padding: 0; width: 100%; height: 100%;
-      background: #05070B; overflow: hidden;
-      font-family: Georgia, "Times New Roman", serif;
+    :root {
+      --z-splash: 9999;
+      --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+      --accent-bright: #1ed760;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
     }
-    canvas { display: block; width: 100%; height: 100%; }
-    #title {
-      position: fixed; left: 0; right: 0; top: 61%;
-      text-align: center; color: #E8F4FF;
-      font-size: clamp(24px, 7vw, 38px);
-      letter-spacing: 0.28em; padding-left: 0.28em;
-      opacity: 0; transform: translateY(10px) scale(0.98);
-      text-shadow: 0 0 22px rgba(125, 211, 252, 0.55);
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      background: #000000;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* =====================================================================
+       1. INTRO ANIMADA — ESTRELLA FUGAZ ESCRIBIENDO "ALDEN"
+       ===================================================================== */
+    #splash-screen {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      inset: 0;
+      width: 100%;
+      max-width: 480px;
+      height: 100vh;
+      height: 100dvh;
+      margin: 0 auto;
+      z-index: var(--z-splash);
+      background:
+        radial-gradient(ellipse 85% 42% at 50% 45%, rgba(56, 189, 248, 0.14) 0%, rgba(29, 185, 84, 0.05) 38%, rgba(0, 0, 0, 0) 72%),
+        radial-gradient(circle at 20% 18%, rgba(125, 211, 252, 0.07) 0%, transparent 45%),
+        #000000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      overflow: hidden;
+      opacity: 1;
+      transform: scale(1);
+      transition: opacity 0.55s var(--ease-smooth), transform 0.6s var(--ease-spring);
+      cursor: pointer;
+    }
+
+    #splash-screen.splash-hide {
+      opacity: 0;
+      transform: scale(1.06);
       pointer-events: none;
+    }
+
+    /* Lienzo de cielo estrellado, cometa, cola luminosa y partículas en 60fps */
+    #splash-canvas {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .splash-aura {
+      position: absolute;
+      width: min(88vw, 380px);
+      height: 150px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center, rgba(56, 189, 248, 0.24) 0%, rgba(29, 185, 84, 0.10) 48%, transparent 74%);
+      filter: blur(28px);
+      opacity: 0.35;
+      transform: scale(0.85);
+      transition: opacity 0.8s var(--ease-smooth), transform 1s var(--ease-spring);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    #splash-screen.splash-lit .splash-aura {
+      opacity: 1;
+      transform: scale(1.08);
+      animation: splashAuraPulse 2.6s ease-in-out infinite;
+    }
+
+    /* Escenario del trazo caligráfico SVG "Alden" */
+    .splash-word-stage {
+      position: relative;
+      width: min(94vw, 430px);
+      aspect-ratio: 560 / 190;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 3;
+      pointer-events: none;
+      filter: drop-shadow(0 0 18px rgba(56, 189, 248, 0.35));
+    }
+
+    #splash-logo-slot {
+      width: 100%;
+      height: 100%;
+    }
+
+    #splash-logo-slot svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      display: block;
+    }
+
+    /* Evita cualquier destello del texto antes de que el motor JS inicie los trazos */
+    #splash-logo-slot svg .alden-write-path {
+      opacity: 0;
+    }
+
+    #splash-logo-slot svg[data-ready="1"] .alden-write-path {
+      opacity: 1;
+    }
+
+    /* Estrella final de 4 puntas que queda brillando en la punta del trazo */
+    .alden-tip-star {
+      transform-origin: 502px 132px;
+      transform: scale(0) rotate(-35deg);
+      opacity: 0;
+      transition: transform 0.55s var(--ease-spring), opacity 0.4s var(--ease-smooth);
+    }
+
+    #splash-screen.splash-lit .alden-tip-star {
+      opacity: 1;
+      transform: scale(1) rotate(0deg);
+      animation: tipStarTwinkle 2.2s ease-in-out 0.35s infinite;
+    }
+
+    /* Barrido de brillo tipo cristal sobre "Alden" una vez terminado */
+    .splash-sheen {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      inset: 0;
+      overflow: hidden;
+      pointer-events: none;
+      z-index: 4;
+      mask-image: radial-gradient(ellipse 88% 72% at 50% 52%, #000 55%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 88% 72% at 50% 52%, #000 55%, transparent 100%);
+    }
+
+    .splash-sheen::after {
+      content: "";
+      position: absolute;
+      top: -30%;
+      left: -60%;
+      width: 34%;
+      height: 160%;
+      background: linear-gradient(105deg, transparent 0%, rgba(224, 242, 254, 0.24) 50%, transparent 100%);
+      transform: rotate(16deg);
+      opacity: 0;
+    }
+
+    #splash-screen.splash-lit .splash-sheen::after {
+      animation: sheenSweep 1.15s var(--ease-smooth) 0.1s forwards;
+    }
+
+    /* Subtítulo debajo del nombre escrito */
+    .splash-brand {
+      position: relative;
+      z-index: 3;
+      margin-top: -6px;
+      text-align: center;
+      opacity: 0;
+      transform: translateY(12px);
+      transition: opacity 0.65s var(--ease-smooth), transform 0.7s var(--ease-spring);
+    }
+
+    #splash-screen.splash-lit .splash-brand {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .splash-brand-title {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 0.44em;
+      text-indent: 0.44em;
+      background: linear-gradient(110deg, #ffffff 8%, #bae6fd 44%, #38bdf8 70%, #1ed760 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .splash-brand-sub {
+      margin-top: 8px;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.26em;
+      text-indent: 0.26em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.68);
+    }
+
+    .splash-bars {
+      position: relative;
+      z-index: 3;
+      margin-top: 22px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      height: 16px;
+      opacity: 0;
+      transition: opacity 0.5s ease 0.2s;
+    }
+
+    #splash-screen.splash-lit .splash-bars {
+      opacity: 1;
+    }
+
+    .splash-bars span {
+      width: 3px;
+      height: 6px;
+      border-radius: 3px;
+      background: var(--accent-bright);
+      animation: eqBounce 0.95s ease-in-out infinite;
+    }
+
+    .splash-bars span:nth-child(2) { animation-delay: 0.18s; background: #38bdf8; }
+    .splash-bars span:nth-child(3) { animation-delay: 0.36s; }
+    .splash-bars span:nth-child(4) { animation-delay: 0.52s; background: #e0f2fe; }
+
+    .splash-skip-hint {
+      position: absolute;
+      bottom: calc(28px + var(--safe-bottom));
+      z-index: 3;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.42);
+      opacity: 0;
+      animation: fadeSimple 0.6s ease 0.85s forwards;
+    }
+
+    @keyframes splashAuraPulse {
+      0%, 100% { transform: scale(1.0); opacity: 0.8; }
+      50% { transform: scale(1.16); opacity: 1; }
+    }
+    @keyframes tipStarTwinkle {
+      0%, 100% { transform: scale(1) rotate(0deg); filter: brightness(1); }
+      50% { transform: scale(1.22) rotate(12deg); filter: brightness(1.45); }
+    }
+    @keyframes sheenSweep {
+      0% { left: -50%; opacity: 0; }
+      20% { opacity: 1; }
+      100% { left: 120%; opacity: 0; }
+    }
+    @keyframes eqBounce {
+      0%, 100% { height: 5px; opacity: 0.65; }
+      50% { height: 16px; opacity: 1; }
+    }
+    @keyframes fadeSimple {
+      to { opacity: 1; }
     }
   </style>
 </head>
 <body>
-  <canvas id="c"></canvas>
-  <div id="title">AldemMusic</div>
+  <div id="splash-screen" role="button" aria-label="Alden Music Intro">
+    <canvas id="splash-canvas"></canvas>
+    <div class="splash-aura"></div>
+
+    <div class="splash-word-stage">
+      <div id="splash-logo-slot">
+        <svg id="alden-svg" viewBox="0 0 560 190" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="alden-ink" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#ffffff" />
+              <stop offset="32%" stop-color="#bae6fd" />
+              <stop offset="65%" stop-color="#38bdf8" />
+              <stop offset="86%" stop-color="#e0f2fe" />
+              <stop offset="100%" stop-color="#1ed760" />
+            </linearGradient>
+            <linearGradient id="alden-star-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ffffff" />
+              <stop offset="55%" stop-color="#e0f2fe" />
+              <stop offset="100%" stop-color="#38bdf8" />
+            </linearGradient>
+          </defs>
+
+          <!-- A (arco principal) -->
+          <path class="alden-write-path" fill="none" stroke="url(#alden-ink)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"
+            d="M 58 134 C 76 98, 98 54, 118 34 C 134 62, 148 98, 162 132" />
+          <!-- A (barra horizontal) -->
+          <path class="alden-write-path" fill="none" stroke="url(#alden-ink)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"
+            d="M 70 96 C 100 90, 132 88, 162 90" />
+          <!-- l -->
+          <path class="alden-write-path" fill="none" stroke="url(#alden-ink)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"
+            d="M 174 126 C 194 108, 214 70, 218 44 C 220 28, 204 28, 198 44 C 188 70, 180 100, 182 122 C 184 136, 202 136, 220 120" />
+          <!-- d -->
+          <path class="alden-write-path" fill="none" stroke="url(#alden-ink)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"
+            d="M 274 92 C 258 79, 234 88, 230 110 C 227 128, 242 138, 258 132 C 266 128, 271 119, 274 106 C 279 80, 288 54, 293 38 C 296 26, 285 27, 281 42 C 274 68, 271 100, 273 122 C 275 136, 295 135, 320 116" />
+          <!-- e -->
+          <path class="alden-write-path" fill="none" stroke="url(#alden-ink)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"
+            d="M 320 116 C 338 108, 360 96, 362 88 C 362 77, 342 77, 332 92 C 320 109, 322 129, 339 134 C 356 138, 376 126, 392 106" />
+          <!-- n (termina exactamente en 502, 132 donde brilla la estrella) -->
+          <path class="alden-write-path" fill="none" stroke="url(#alden-ink)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"
+            d="M 392 106 C 398 96, 405 86, 408 86 C 405 102, 400 118, 396 132 C 410 104, 430 82, 452 86 C 458 88, 449 106, 442 124 C 439 135, 458 140, 482 135 C 492 133, 498 132, 502 132" />
+
+          <!-- Estrella de 4 puntas al final del trazo -->
+          <path class="alden-tip-star" fill="url(#alden-star-grad)"
+            d="M 502 117 Q 504 129 517 132 Q 504 135 502 147 Q 500 135 487 132 Q 500 129 502 117 Z" />
+        </svg>
+      </div>
+      <div class="splash-sheen"></div>
+    </div>
+
+    <div class="splash-brand">
+      <div class="splash-brand-title">ALDEN</div>
+      <div class="splash-brand-sub">Music Experience</div>
+    </div>
+
+    <div class="splash-bars" aria-hidden="true">
+      <span></span><span></span><span></span><span></span>
+    </div>
+
+    <div class="splash-skip-hint">Toca para entrar</div>
+  </div>
+
   <script>
-    const APP_NAME = "AldemMusic"; // Cambia aquí si quieres "Alden Music" o "Alden"
-    document.getElementById("title").textContent = APP_NAME;
+    (function () {
+      const splash = document.getElementById("splash-screen");
+      const canvas = document.getElementById("splash-canvas");
+      const ctx = canvas.getContext("2d");
+      const svg = document.getElementById("alden-svg");
+      const paths = Array.from(svg.querySelectorAll(".alden-write-path"));
 
-    const canvas = document.getElementById("c");
-    const ctx = canvas.getContext("2d");
-    const titleEl = document.getElementById("title");
-    let W = 0, H = 0, DPR = 1;
+      const VBW = 560;
+      const VBH = 190;
+      const INTRO_MS = 420;       // llegada de la estrella fugaz
+      const DRAW_TOTAL_MS = 1850; // tiempo escribiendo "Alden"
+      const EXIT_MS = 3550;       // inicio del desvanecimiento suave
 
-    function resize() {
-      DPR = Math.min(window.devicePixelRatio || 1, 2);
-      W = window.innerWidth; H = window.innerHeight;
-      canvas.width = W * DPR; canvas.height = H * DPR;
-      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    }
-    resize();
-    window.addEventListener("resize", resize);
+      let w = 0, h = 0, dpr = 1;
+      let bgStars = [];
+      let trail = [];
+      let particles = [];
+      let timeline = [];
+      let litDone = false;
+      let finished = false;
+      let totalDuration = 2450;
 
-    const palette = ["#E0F2FE", "#7DD3FC", "#38BDF8", "#93C5FD", "#BAE6FD"];
-    const targets = [];
-    for (let i = 0; i < 18; i++) {
-      const t = i / 17;
-      targets.push({ x: -0.92 * t, y: -1 + 2 * t });
-    }
-    for (let i = 0; i < 18; i++) {
-      const t = i / 17;
-      targets.push({ x: 0.92 * t, y: -1 + 2 * t });
-    }
-    for (let i = 0; i < 12; i++) {
-      const t = i / 11;
-      targets.push({ x: -0.48 + 0.96 * t, y: 0.25 });
-    }
+      function resize() {
+        const rect = canvas.getBoundingClientRect();
+        w = Math.max(1, rect.width);
+        h = Math.max(1, rect.height);
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const frags = targets.map((pt, i) => {
-      const angle = (i / targets.length) * Math.PI * 2 + Math.random() * 0.4;
-      const dist = 160 + Math.random() * 240;
-      return {
-        sx: Math.cos(angle) * dist,
-        sy: Math.sin(angle) * dist,
-        tx: pt.x, ty: pt.y,
-        rot: (Math.random() - 0.5) * 4,
-        size: 5 + Math.random() * 7,
-        color: palette[i % palette.length],
-        delay: (i % 8) * 0.035
-      };
-    });
+        bgStars = [];
+        const count = 56;
+        for (let i = 0; i < count; i++) {
+          bgStars.push({
+            x: Math.random() * w,
+            y: Math.random() * h,
+            r: 0.6 + Math.random() * 1.4,
+            a: 0.18 + Math.random() * 0.55,
+            speed: 1.4 + Math.random() * 2.8,
+            phase: Math.random() * Math.PI * 2,
+            tint: i % 5 === 0 ? "186,230,253" : "255,255,255"
+          });
+        }
+      }
 
-    let audioStarted = false;
-    function playAudio() {
-      if (audioStarted) return;
-      audioStarted = true;
-      try {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return;
-        const ac = new AC();
-        const master = ac.createGain();
-        master.gain.setValueAtTime(0.001, ac.currentTime);
-        master.gain.linearRampToValueAtTime(0.16, ac.currentTime + 0.15);
-        master.gain.setValueAtTime(0.16, ac.currentTime + 3.45);
-        master.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 4.0);
-        master.connect(ac.destination);
+      function svgToCanvas(px, py) {
+        const sRect = svg.getBoundingClientRect();
+        const cRect = canvas.getBoundingClientRect();
+        const scale = Math.min(sRect.width / VBW, sRect.height / VBH);
+        const ox = sRect.left - cRect.left + (sRect.width - VBW * scale) / 2;
+        const oy = sRect.top - cRect.top + (sRect.height - VBH * scale) / 2;
+        return { x: ox + px * scale, y: oy + py * scale };
+      }
 
-        const notes = [329.63, 440, 554.37, 659.25, 880];
-        notes.forEach((freq, idx) => {
-          const osc = ac.createOscillator();
-          const g = ac.createGain();
-          const t0 = ac.currentTime + 0.25 + idx * 0.28;
-          osc.type = "triangle";
-          osc.frequency.setValueAtTime(freq, t0);
-          g.gain.setValueAtTime(0.0001, t0);
-          g.gain.linearRampToValueAtTime(0.18, t0 + 0.04);
-          g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.9);
-          osc.connect(g); g.connect(master);
-          osc.start(t0); osc.stop(t0 + 0.95);
+      function easeInOut(t) {
+        return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      }
+
+      function buildTimeline() {
+        const meta = paths.map(function (p) {
+          const len = p.getTotalLength();
+          p.style.strokeDasharray = len + " " + (len + 6);
+          p.style.strokeDashoffset = len;
+          return { el: p, len: len, start: p.getPointAtLength(0), end: p.getPointAtLength(len) };
         });
 
-        const bell = ac.createOscillator();
-        const bellG = ac.createGain();
-        const tb = ac.currentTime + 2.2;
-        bell.type = "sine";
-        bell.frequency.setValueAtTime(440, tb);
-        bellG.gain.setValueAtTime(0.0001, tb);
-        bellG.gain.linearRampToValueAtTime(0.35, tb + 0.03);
-        bellG.gain.exponentialRampToValueAtTime(0.0001, tb + 1.75);
-        bell.connect(bellG); bellG.connect(master);
-        bell.start(tb); bell.stop(tb + 1.8);
-      } catch (_) {}
-    }
+        svg.setAttribute("data-ready", "1");
 
-    const easeOut = t => 1 - Math.pow(1 - t, 3);
-    const clamp = v => Math.max(0, Math.min(1, v));
+        const totalLen = meta.reduce(function (acc, m) { return acc + m.len; }, 0) || 1;
+        timeline = [];
+        let cursor = INTRO_MS;
 
-    let done = false;
-    function finish() {
-      if (done) return;
-      done = true;
-      if (window.AldemBridge && window.AldemBridge.finishIntro) {
-        window.AldemBridge.finishIntro();
+        meta.forEach(function (m, idx) {
+          if (idx > 0) {
+            const prev = meta[idx - 1].end;
+            const dist = Math.hypot(m.start.x - prev.x, m.start.y - prev.y);
+            if (dist > 6) {
+              const hopDur = Math.min(80, Math.max(48, Math.round(dist * 0.72)));
+              timeline.push({ type: "hop", from: prev, to: m.start, t0: cursor, t1: cursor + hopDur });
+              cursor += hopDur;
+            }
+          }
+          const dur = Math.max(120, Math.round((m.len / totalLen) * DRAW_TOTAL_MS));
+          timeline.push({ type: "draw", meta: m, t0: cursor, t1: cursor + dur });
+          cursor += dur;
+        });
+
+        totalDuration = cursor;
       }
-    }
 
-    const start = performance.now();
-    document.body.addEventListener("click", () => {
-      if (performance.now() - start > 350) finish();
-    });
-    playAudio();
+      function spawnSparks(x, y, count, speedMult, colors) {
+        const palette = colors || ["#ffffff", "#bae6fd", "#38bdf8", "#1ed760"];
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = (0.4 + Math.random() * 1.9) * (speedMult || 1);
+          particles.push({
+            x: x,
+            y: y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 0.15,
+            life: 0,
+            maxLife: 24 + Math.random() * 24,
+            size: 1.0 + Math.random() * 2.2,
+            color: palette[Math.floor(Math.random() * palette.length)]
+          });
+        }
+      }
 
-    function frame(now) {
-      const sec = (now - start) / 1000;
-      ctx.fillStyle = "#05070B";
-      ctx.fillRect(0, 0, W, H);
+      function drawBackgroundStars(tSec) {
+        for (let i = 0; i < bgStars.length; i++) {
+          const s = bgStars[i];
+          const twinkle = 0.55 + 0.45 * Math.sin(tSec * s.speed + s.phase);
+          ctx.fillStyle = "rgba(" + s.tint + "," + (s.a * twinkle).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
 
-      const cx = W / 2;
-      const cy = H * 0.44;
-      const scale = Math.min(W, H) * 0.14;
-      const breath = sec > 3.1 ? 1 + Math.sin((sec - 3.1) * 9) * 0.025 : 1;
-      const fadeOut = sec > 3.45 ? 1 - clamp((sec - 3.45) / 0.55) : 1;
-
-      ctx.save();
-      ctx.globalAlpha = fadeOut;
-
-      const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, scale * 2.5);
-      glow.addColorStop(0, "rgba(56, 189, 248, " + (0.28 * clamp(sec / 2.2)) + ")");
-      glow.addColorStop(1, "rgba(5, 7, 11, 0)");
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, W, H);
-
-      frags.forEach(f => {
-        const p = easeOut(clamp((sec - f.delay) / 1.95));
-        const x = cx + f.sx * (1 - p) + f.tx * scale * breath * p;
-        const y = cy + f.sy * (1 - p) + f.ty * scale * breath * p;
-        const r = f.rot * (1 - p);
+      function drawTrail() {
+        if (trail.length < 2) return;
         ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(r);
-        ctx.fillStyle = f.color;
-        ctx.globalAlpha = fadeOut * (0.25 + 0.75 * p);
-        ctx.beginPath();
-        ctx.moveTo(0, -f.size);
-        ctx.lineTo(f.size * 0.72, 0);
-        ctx.lineTo(0, f.size);
-        ctx.lineTo(-f.size * 0.72, 0);
-        ctx.closePath();
-        ctx.fill();
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        for (let i = 1; i < trail.length; i++) {
+          const a = trail[i - 1];
+          const b = trail[i];
+          const f = b.life;
+          if (f <= 0) continue;
+
+          // Halo cyan exterior
+          ctx.strokeStyle = "rgba(56, 189, 248, " + (f * 0.42).toFixed(3) + ")";
+          ctx.lineWidth = 10 * f;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+
+          // Núcleo blanco luminoso
+          ctx.strokeStyle = "rgba(255, 255, 255, " + (f * 0.88).toFixed(3) + ")";
+          ctx.lineWidth = 2.8 * f;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
         ctx.restore();
-      });
-
-      if (sec >= 2.15 && sec <= 3.15) {
-        const fp = (sec - 2.15) / 1.0;
-        const fx = W * (fp * 1.4 - 0.2);
-        const flare = ctx.createLinearGradient(fx - 140, cy, fx + 140, cy);
-        flare.addColorStop(0, "rgba(125,211,252,0)");
-        flare.addColorStop(0.5, "rgba(255,255,255," + Math.sin(fp * Math.PI) * 0.9 + ")");
-        flare.addColorStop(1, "rgba(192,132,252,0)");
-        ctx.fillStyle = flare;
-        ctx.fillRect(0, cy - 3, W, 6);
       }
 
-      ctx.restore();
+      function drawCometHead(x, y, alpha) {
+        if (alpha <= 0.01) return;
+        ctx.save();
+        const grad = ctx.createRadialGradient(x, y, 0, x, y, 28);
+        grad.addColorStop(0, "rgba(255, 255, 255, " + (0.98 * alpha) + ")");
+        grad.addColorStop(0.28, "rgba(186, 230, 253, " + (0.72 * alpha) + ")");
+        grad.addColorStop(0.65, "rgba(56, 189, 248, " + (0.28 * alpha) + ")");
+        grad.addColorStop(1, "rgba(56, 189, 248, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(x, y, 28, 0, Math.PI * 2);
+        ctx.fill();
 
-      const titleIn = easeOut(clamp((sec - 2.2) / 0.75));
-      titleEl.style.opacity = (titleIn * fadeOut).toFixed(3);
-      titleEl.style.transform =
-        "translateY(" + ((1 - titleIn) * 10).toFixed(1) + "px) scale(" + (0.98 + 0.02 * titleIn).toFixed(3) + ")";
-
-      if (sec >= 4.0) {
-        finish();
-        return;
+        // Destello en cruz
+        ctx.strokeStyle = "rgba(255, 255, 255, " + (0.85 * alpha) + ")";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(x - 11, y);
+        ctx.lineTo(x + 11, y);
+        ctx.moveTo(x, y - 11);
+        ctx.lineTo(x, y + 11);
+        ctx.stroke();
+        ctx.restore();
       }
-      requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
+
+      function updateAndDrawParticles() {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life += 1;
+          if (p.life >= p.maxLife) {
+            particles.splice(i, 1);
+            continue;
+          }
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vx *= 0.96;
+          p.vy *= 0.96;
+          const fade = 1 - p.life / p.maxLife;
+          ctx.globalAlpha = fade * 0.95;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * (0.45 + fade * 0.55), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function finishIntro() {
+        if (finished) return;
+        finished = true;
+        splash.classList.add("splash-hide");
+        setTimeout(function () {
+          try {
+            if (window.Android) {
+              if (typeof window.Android.finishIntro === "function") window.Android.finishIntro();
+              else if (typeof window.Android.onIntroFinish === "function") window.Android.onIntroFinish();
+              else if (typeof window.Android.closeIntro === "function") window.Android.closeIntro();
+            }
+            if (window.AldemIntro && typeof window.AldemIntro.finish === "function") {
+              window.AldemIntro.finish();
+            }
+          } catch (e) {}
+        }, 420);
+      }
+
+      splash.addEventListener("click", finishIntro);
+
+      function start() {
+        resize();
+        window.addEventListener("resize", resize);
+        try {
+          buildTimeline();
+        } catch (err) {
+          paths.forEach(function (p) { p.style.strokeDashoffset = 0; });
+          svg.setAttribute("data-ready", "1");
+          splash.classList.add("splash-lit");
+          setTimeout(finishIntro, 1800);
+          return;
+        }
+
+        const startPtCanvas = svgToCanvas(58, 134);
+        const startTime = performance.now();
+        let lastFrame = startTime;
+
+        function frame(now) {
+          const elapsed = now - startTime;
+          const dt = Math.min(48, now - lastFrame);
+          lastFrame = now;
+
+          ctx.clearRect(0, 0, w, h);
+          drawBackgroundStars(elapsed * 0.001);
+
+          let head = null;
+          let headAlpha = 1;
+
+          if (elapsed < INTRO_MS) {
+            const p = easeInOut(elapsed / INTRO_MS);
+            const sx = -24;
+            const sy = h * 0.16;
+            const cx = w * 0.16;
+            const cy = startPtCanvas.y - 95;
+            const inv = 1 - p;
+            head = {
+              x: inv * inv * sx + 2 * inv * p * cx + p * p * startPtCanvas.x,
+              y: inv * inv * sy + 2 * inv * p * cy + p * p * startPtCanvas.y
+            };
+            spawnSparks(head.x, head.y, 1, 0.85);
+          } else if (elapsed <= totalDuration) {
+            for (let i = 0; i < timeline.length; i++) {
+              const seg = timeline[i];
+              if (seg.type === "draw") {
+                if (elapsed >= seg.t1) {
+                  seg.meta.el.style.strokeDashoffset = 0;
+                } else if (elapsed >= seg.t0) {
+                  const p = (elapsed - seg.t0) / (seg.t1 - seg.t0);
+                  const e = easeInOut(Math.max(0, Math.min(1, p)));
+                  seg.meta.el.style.strokeDashoffset = seg.meta.len * (1 - e);
+                  const pt = seg.meta.el.getPointAtLength(seg.meta.len * e);
+                  head = svgToCanvas(pt.x, pt.y);
+                  spawnSparks(head.x, head.y, 1, 0.65);
+                }
+              } else if (elapsed >= seg.t0 && elapsed < seg.t1) {
+                const p = easeInOut((elapsed - seg.t0) / (seg.t1 - seg.t0));
+                const f = svgToCanvas(seg.from.x, seg.from.y);
+                const to = svgToCanvas(seg.to.x, seg.to.y);
+                head = {
+                  x: f.x + (to.x - f.x) * p,
+                  y: f.y + (to.y - f.y) * p - Math.sin(p * Math.PI) * 16
+                };
+              }
+            }
+          } else {
+            // Trazo terminado: activa aura, estrella, barrido de cristal y subtítulo
+            paths.forEach(function (p) { p.style.strokeDashoffset = 0; });
+            if (!litDone) {
+              litDone = true;
+              splash.classList.add("splash-lit");
+              const tip = svgToCanvas(502, 132);
+              spawnSparks(tip.x, tip.y, 28, 1.85);
+            }
+            const after = elapsed - totalDuration;
+            headAlpha = Math.max(0, 1 - after / 320);
+            if (headAlpha > 0.01) {
+              head = svgToCanvas(502, 132);
+            }
+          }
+
+          if (head) {
+            trail.push({ x: head.x, y: head.y, life: 1 });
+            if (trail.length > 34) trail.shift();
+          }
+
+          const decay = dt * 0.0036;
+          for (let i = trail.length - 1; i >= 0; i--) {
+            trail[i].life -= decay;
+            if (trail[i].life <= 0) trail.splice(i, 1);
+          }
+
+          drawTrail();
+          updateAndDrawParticles();
+          if (head) drawCometHead(head.x, head.y, headAlpha);
+
+          if (elapsed >= EXIT_MS && !finished) {
+            finishIntro();
+          }
+          if (!finished || particles.length > 0 || elapsed < EXIT_MS + 550) {
+            requestAnimationFrame(frame);
+          }
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", function () {
+          requestAnimationFrame(start);
+        });
+      } else {
+        requestAnimationFrame(start);
+      }
+    })();
   </script>
 </body>
 </html>
