@@ -193,7 +193,7 @@ jobs:
           python3 - <<'EOF'
           import pathlib, re
 
-          # 1) Manifest: asegurar que MainActivity sea el lanzador directo (sin salto de AldemIntroActivity)
+          # 1) Manifest: asegurar que MainActivity sea el lanzador directo
           mf = pathlib.Path("androidApp/src/main/AndroidManifest.xml")
           if mf.exists():
             txt = mf.read_text(encoding="utf-8")
@@ -211,11 +211,13 @@ jobs:
                   return blk
                 txt = re.sub(r'<activity\b[^>]*(?<!/)>(?:(?!</activity>).)*?</activity>', move_launcher, txt, flags=re.DOTALL)
                 if "android.intent.category.LAUNCHER" not in txt:
-                  lf = """
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>"""
+                  lf = "\n".join([
+                    "",
+                    "        <intent-filter>",
+                    '            <action android:name="android.intent.action.MAIN" />',
+                    '            <category android:name="android.intent.category.LAUNCHER" />',
+                    "        </intent-filter>",
+                  ])
                   def put_launcher(m):
                     blk = m.group(0)
                     if "MainActivity" in blk.split(">", 1)[0]:
@@ -227,7 +229,7 @@ jobs:
             else:
               print("OK AndroidManifest: ya inicia MainActivity directo")
 
-          # 2) aldem_intro.html: evitar la pausa extra de 420ms en negro antes de fundir a la app
+          # 2) aldem_intro.html: evitar la pausa extra de 420ms antes de fundir a la app
           intro_html = pathlib.Path("androidApp/src/main/assets/aldem_intro.html")
           if intro_html.exists():
             ht = intro_html.read_text(encoding="utf-8")
@@ -249,7 +251,6 @@ jobs:
           if ma.exists():
             txt = ma.read_text(encoding="utf-8")
 
-            # 3a) Desactivar bloqueo de copia no oficial en Release
             txt, n_off = re.subn(
               r'if\s*\(\s*!BuildConfig\.DEBUG\s*\)\s*(viewModel\.checkOfficialBuild\b)',
               r'if (false && !BuildConfig.DEBUG) \1',
@@ -257,7 +258,6 @@ jobs:
             )
             print("OK MainActivity: checkOfficialBuild desactivado:", n_off)
 
-            # 3b) Importar fillMaxSize si falta
             if "import androidx.compose.foundation.layout.fillMaxSize" not in txt:
               txt, n_imp = re.subn(
                 r'(package\s+com\.maxrave\.simpmusic\s*\n)',
@@ -267,80 +267,84 @@ jobs:
               )
               print("OK MainActivity: import fillMaxSize:", n_imp)
 
-            # 3c) Reemplazar setContent { App(viewModel) } con Box + WebView overlay
-            overlay = r'''setContent {
-            val showIntro = androidx.compose.runtime.remember {
-                androidx.compose.runtime.mutableStateOf(savedInstanceState == null)
-            }
-            androidx.compose.foundation.layout.Box(
-                modifier = androidx.compose.ui.Modifier.fillMaxSize()
-            ) {
-                App(viewModel)
-                if (showIntro.value) {
-                    androidx.compose.ui.viewinterop.AndroidView(
-                        modifier = androidx.compose.ui.Modifier.fillMaxSize(),
-                        factory = { ctx ->
-                            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-                            var closed = false
-                            val wv = android.webkit.WebView(ctx)
-                            val closeIntro = {
-                                if (!closed) {
-                                    closed = true
-                                    wv.animate()
-                                        .alpha(0f)
-                                        .setDuration(380L)
-                                        .withEndAction {
-                                            showIntro.value = false
-                                        }
-                                        .start()
-                                }
-                            }
-                            val fallback = Runnable { closeIntro() }
-                            wv.tag = Pair(mainHandler, fallback)
-                            wv.setBackgroundColor(android.graphics.Color.BLACK)
-                            wv.webViewClient = android.webkit.WebViewClient()
-                            wv.webChromeClient = android.webkit.WebChromeClient()
-                            wv.settings.javaScriptEnabled = true
-                            wv.settings.domStorageEnabled = true
-                            wv.settings.mediaPlaybackRequiresUserGesture = false
-                            wv.addJavascriptInterface(
-                                AldemOverlayBridge {
-                                    mainHandler.post { closeIntro() }
-                                },
-                                "AldemBridge"
-                            )
-                            wv.loadUrl("file:///android_asset/aldem_intro.html")
-                            mainHandler.postDelayed(fallback, 4500L)
-                            wv
-                        },
-                        onRelease = { wv ->
-                            val meta = wv.tag as? Pair<*, *>
-                            val h = meta?.first as? android.os.Handler
-                            val r = meta?.second as? Runnable
-                            if (h != null && r != null) h.removeCallbacks(r)
-                            wv.animate().cancel()
-                            wv.removeJavascriptInterface("AldemBridge")
-                            wv.stopLoading()
-                            wv.destroy()
-                        }
-                    )
-                }
-            }
-        }'''
+            overlay = "\n".join([
+              "setContent {",
+              "            val showIntro = androidx.compose.runtime.remember {",
+              "                androidx.compose.runtime.mutableStateOf(savedInstanceState == null)",
+              "            }",
+              "            androidx.compose.foundation.layout.Box(",
+              "                modifier = androidx.compose.ui.Modifier.fillMaxSize()",
+              "            ) {",
+              "                App(viewModel)",
+              "                if (showIntro.value) {",
+              "                    androidx.compose.ui.viewinterop.AndroidView(",
+              "                        modifier = androidx.compose.ui.Modifier.fillMaxSize(),",
+              "                        factory = { ctx ->",
+              "                            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())",
+              "                            var closed = false",
+              "                            val wv = android.webkit.WebView(ctx)",
+              "                            val closeIntro = {",
+              "                                if (!closed) {",
+              "                                    closed = true",
+              "                                    wv.animate()",
+              "                                        .alpha(0f)",
+              "                                        .setDuration(380L)",
+              "                                        .withEndAction {",
+              "                                            showIntro.value = false",
+              "                                        }",
+              "                                        .start()",
+              "                                }",
+              "                            }",
+              "                            val fallback = Runnable { closeIntro() }",
+              "                            wv.tag = Pair(mainHandler, fallback)",
+              "                            wv.setBackgroundColor(android.graphics.Color.BLACK)",
+              "                            wv.webViewClient = android.webkit.WebViewClient()",
+              "                            wv.webChromeClient = android.webkit.WebChromeClient()",
+              "                            wv.settings.javaScriptEnabled = true",
+              "                            wv.settings.domStorageEnabled = true",
+              "                            wv.settings.mediaPlaybackRequiresUserGesture = false",
+              "                            wv.addJavascriptInterface(",
+              "                                AldemOverlayBridge {",
+              "                                    mainHandler.post { closeIntro() }",
+              "                                },",
+              '                                "AldemBridge"',
+              "                            )",
+              '                            wv.loadUrl("file:///android_asset/aldem_intro.html")',
+              "                            mainHandler.postDelayed(fallback, 4500L)",
+              "                            wv",
+              "                        },",
+              "                        onRelease = { wv ->",
+              "                            val meta = wv.tag as? Pair<*, *>",
+              "                            val h = meta?.first as? android.os.Handler",
+              "                            val r = meta?.second as? Runnable",
+              "                            if (h != null && r != null) h.removeCallbacks(r)",
+              "                            wv.animate().cancel()",
+              '                            wv.removeJavascriptInterface("AldemBridge")',
+              "                            wv.stopLoading()",
+              "                            wv.destroy()",
+              "                        }",
+              "                    )",
+              "                }",
+              "            }",
+              "        }",
+            ])
             pat_sc = r'setContent\s*\{\s*App\s*\(\s*viewModel\s*\)\s*\}'
             txt, n_sc = re.subn(pat_sc, lambda _: overlay, txt, count=1)
             print("OK MainActivity: intro superpuesta en setContent:", n_sc)
 
             if n_sc > 0 and "class AldemOverlayBridge" not in txt:
-              txt += '''
-
-class AldemOverlayBridge(private val onFinish: () -> Unit) {
-    @android.webkit.JavascriptInterface
-    fun finishIntro() {
-        onFinish()
-    }
-}
-'''
+              bridge = "\n".join([
+                "",
+                "",
+                "class AldemOverlayBridge(private val onFinish: () -> Unit) {",
+                "    @android.webkit.JavascriptInterface",
+                "    fun finishIntro() {",
+                "        onFinish()",
+                "    }",
+                "}",
+                "",
+              ])
+              txt += bridge
               print("OK MainActivity: AldemOverlayBridge agregado")
 
             ma.write_text(txt, encoding="utf-8")
@@ -349,20 +353,21 @@ class AldemOverlayBridge(private val onFinish: () -> Unit) {
           pr = pathlib.Path("androidApp/proguard-rules.pro")
           if pr.exists():
             pt = pr.read_text(encoding="utf-8")
-            rule_marker = "AldemOverlayBridge"
-            if rule_marker not in pt:
+            if "AldemOverlayBridge" not in pt:
               if not pt.endswith("\n"):
                 pt += "\n"
-              pt += """
-# AldemMusic intro JS bridge
--keep class com.maxrave.simpmusic.AldemOverlayBridge { *; }
--keep class com.maxrave.simpmusic.AldemIntroActivity { *; }
--keep class com.maxrave.simpmusic.AldemIntroActivity$** { *; }
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
-}
-"""
-              pr.write_text(pt, encoding="utf-8")
+              pg = "\n".join([
+                "",
+                "# AldemMusic intro JS bridge",
+                "-keep class com.maxrave.simpmusic.AldemOverlayBridge { *; }",
+                "-keep class com.maxrave.simpmusic.AldemIntroActivity { *; }",
+                "-keep class com.maxrave.simpmusic.AldemIntroActivity$** { *; }",
+                "-keepclassmembers class * {",
+                "    @android.webkit.JavascriptInterface <methods>;",
+                "}",
+                "",
+              ])
+              pr.write_text(pt + pg, encoding="utf-8")
               print("OK proguard-rules.pro: reglas JS bridge agregadas")
 
           # 5) androidApp/build.gradle.kts: firmar Release con keystore debug para poder instalarlo
