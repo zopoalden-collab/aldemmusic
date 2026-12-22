@@ -13,6 +13,64 @@ jobs:
       - name: Descargar codigo
         uses: actions/checkout@v4
 
+      - name: Inspeccionar fluidez
+        run: |
+          python3 - <<'EOF'
+          import pathlib
+
+          # 1) build.gradle de androidApp (buildTypes, signing, splits, flavor)
+          for g in ["androidApp/build.gradle.kts", "androidApp/build.gradle"]:
+            p = pathlib.Path(g)
+            if p.exists():
+              print(f"=== [GRADLE] {g} ===")
+              lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+              for i, l in enumerate(lines[:140]):
+                print(f"{i+1}: {l[:160]}")
+              if len(lines) > 140:
+                print(f"... ({len(lines)} lineas totales)")
+
+          # 2) MainActivity.kt (inicio y setContent)
+          ma = pathlib.Path("androidApp/src/main/java/com/maxrave/simpmusic/MainActivity.kt")
+          if ma.exists():
+            print(f"\n=== [MAIN] {ma} ===")
+            lines = ma.read_text(encoding="utf-8", errors="ignore").splitlines()
+            for i, l in enumerate(lines[:140]):
+              print(f"{i+1}: {l[:160]}")
+            print(f"... ({len(lines)} lineas totales)")
+
+          # 3) Archivos de reproductor, buffer, cache y precarga de siguiente pista
+          terms = [
+              "DefaultLoadControl",
+              "setBufferDurationsMs",
+              "SimpleCache",
+              "ResolvingDataSource",
+              "CacheDataSource",
+              "onMediaItemTransition",
+              "preload",
+              "prefetch",
+              "prepareNext",
+              "getStream",
+          ]
+          print("\n=== [PLAYER/CACHE] Coincidencias ===")
+          shown = 0
+          for f in sorted(pathlib.Path(".").rglob("*.kt")):
+            if any(x in f.parts for x in (".git", "build", ".gradle")):
+              continue
+            try:
+              lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
+            except Exception:
+              continue
+            for i, l in enumerate(lines):
+              if l.strip().startswith("import "):
+                continue
+              if any(t in l for t in terms):
+                print(f"{f}:{i+1}: {l.strip()[:150]}")
+                shown += 1
+                if shown >= 55:
+                  print("... (limite de 55 lineas)")
+                  raise SystemExit(0)
+          EOF
+
       - name: Instalar Java 21
         uses: actions/setup-java@v4
         with:
@@ -153,7 +211,6 @@ jobs:
               i += 1
             return -1
 
-          # 1) SettingScreen.kt: quitar HELP & FEEDBACK (Discord, Report a bug, Reddit)
           ss = pathlib.Path("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt")
           if ss.exists():
             txt = ss.read_text(encoding="utf-8")
@@ -167,13 +224,8 @@ jobs:
                   ss.write_text(txt[:sg] + txt[end:], encoding="utf-8")
                   print("OK SettingScreen: bloque HELP & FEEDBACK eliminado")
                 else:
-                  print("AVISO SettingScreen: no coincidio verificacion del bloque", sg, end)
-              else:
-                print("AVISO SettingScreen: SettingGroup no encontrado cerca de help_and_feedback")
-            else:
-              print("AVISO SettingScreen: help_and_feedback no encontrado")
+                  print("AVISO SettingScreen:", sg, end)
 
-          # 2) HomeScreen.kt: quitar menu Help & feedback, bloquear HelpFeedbackSheet y desactivar BlogPromoDialog
           hs = pathlib.Path("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/HomeScreen.kt")
           if hs.exists():
             txt = hs.read_text(encoding="utf-8")
@@ -186,18 +238,12 @@ jobs:
                 if end != -1 and "showHelp = true" in block and "signedIn" not in block:
                   txt = txt[:dm] + txt[end:]
                   print("OK HomeScreen: DropdownMenuItem Help & feedback eliminado")
-                else:
-                  print("AVISO HomeScreen: no coincidio verificacion de DropdownMenuItem", dm, end)
-              else:
-                print("AVISO HomeScreen: DropdownMenuItem no encontrado cerca de help_and_feedback")
-
             txt, n_help = re.subn(r"\bif\s*\(\s*showHelp\s*\)", "if (false && showHelp)", txt)
             txt, n_blog_set = re.subn(r"\bshowBlogPromoDialog\s*=\s*true\b", "showBlogPromoDialog = false", txt)
             txt, n_blog_if = re.subn(r"\bif\s*\(\s*showBlogPromoDialog\s*\)", "if (false && showBlogPromoDialog)", txt)
             print(f"OK HomeScreen flags -> showHelp:{n_help}, blogSet:{n_blog_set}, blogIf:{n_blog_if}")
             hs.write_text(txt, encoding="utf-8")
 
-          # 3) MainActivity.kt: desactivar Blog RSS Worker
           ma = pathlib.Path("androidApp/src/main/java/com/maxrave/simpmusic/MainActivity.kt")
           if ma.exists():
             txt = ma.read_text(encoding="utf-8")
@@ -206,8 +252,6 @@ jobs:
             if n_rss > 0:
               ma.write_text(new_txt, encoding="utf-8")
               print("OK MainActivity: Blog RSS Worker desactivado:", n_rss)
-            else:
-              print("AVISO MainActivity: no se encontro blogNotificationEnabled")
           EOF
 
       - name: Dar permiso a gradlew
@@ -221,4 +265,3 @@ jobs:
         with:
           name: AldemMusic-debug-apk
           path: androidApp/build/outputs/apk/debug/*.apk
-
