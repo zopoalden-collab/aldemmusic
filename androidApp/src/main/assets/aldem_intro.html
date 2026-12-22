@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: #05070B; overflow: hidden;
+      font-family: Georgia, "Times New Roman", serif;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    #title {
+      position: fixed; left: 0; right: 0; top: 61%;
+      text-align: center; color: #E8F4FF;
+      font-size: clamp(24px, 7vw, 38px);
+      letter-spacing: 0.28em; padding-left: 0.28em;
+      opacity: 0; transform: translateY(10px) scale(0.98);
+      text-shadow: 0 0 22px rgba(125, 211, 252, 0.55);
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="title">AldemMusic</div>
+  <script>
+    const APP_NAME = "AldemMusic"; // Cambia aquí si quieres "Alden Music" o "Alden"
+    document.getElementById("title").textContent = APP_NAME;
+
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+    const titleEl = document.getElementById("title");
+    let W = 0, H = 0, DPR = 1;
+
+    function resize() {
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth; H = window.innerHeight;
+      canvas.width = W * DPR; canvas.height = H * DPR;
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    }
+    resize();
+    window.addEventListener("resize", resize);
+
+    const palette = ["#E0F2FE", "#7DD3FC", "#38BDF8", "#93C5FD", "#BAE6FD"];
+    const targets = [];
+    for (let i = 0; i < 18; i++) {
+      const t = i / 17;
+      targets.push({ x: -0.92 * t, y: -1 + 2 * t });
+    }
+    for (let i = 0; i < 18; i++) {
+      const t = i / 17;
+      targets.push({ x: 0.92 * t, y: -1 + 2 * t });
+    }
+    for (let i = 0; i < 12; i++) {
+      const t = i / 11;
+      targets.push({ x: -0.48 + 0.96 * t, y: 0.25 });
+    }
+
+    const frags = targets.map((pt, i) => {
+      const angle = (i / targets.length) * Math.PI * 2 + Math.random() * 0.4;
+      const dist = 160 + Math.random() * 240;
+      return {
+        sx: Math.cos(angle) * dist,
+        sy: Math.sin(angle) * dist,
+        tx: pt.x, ty: pt.y,
+        rot: (Math.random() - 0.5) * 4,
+        size: 5 + Math.random() * 7,
+        color: palette[i % palette.length],
+        delay: (i % 8) * 0.035
+      };
+    });
+
+    let audioStarted = false;
+    function playAudio() {
+      if (audioStarted) return;
+      audioStarted = true;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        const ac = new AC();
+        const master = ac.createGain();
+        master.gain.setValueAtTime(0.001, ac.currentTime);
+        master.gain.linearRampToValueAtTime(0.16, ac.currentTime + 0.15);
+        master.gain.setValueAtTime(0.16, ac.currentTime + 3.45);
+        master.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 4.0);
+        master.connect(ac.destination);
+
+        const notes = [329.63, 440, 554.37, 659.25, 880];
+        notes.forEach((freq, idx) => {
+          const osc = ac.createOscillator();
+          const g = ac.createGain();
+          const t0 = ac.currentTime + 0.25 + idx * 0.28;
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(freq, t0);
+          g.gain.setValueAtTime(0.0001, t0);
+          g.gain.linearRampToValueAtTime(0.18, t0 + 0.04);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.9);
+          osc.connect(g); g.connect(master);
+          osc.start(t0); osc.stop(t0 + 0.95);
+        });
+
+        const bell = ac.createOscillator();
+        const bellG = ac.createGain();
+        const tb = ac.currentTime + 2.2;
+        bell.type = "sine";
+        bell.frequency.setValueAtTime(440, tb);
+        bellG.gain.setValueAtTime(0.0001, tb);
+        bellG.gain.linearRampToValueAtTime(0.35, tb + 0.03);
+        bellG.gain.exponentialRampToValueAtTime(0.0001, tb + 1.75);
+        bell.connect(bellG); bellG.connect(master);
+        bell.start(tb); bell.stop(tb + 1.8);
+      } catch (_) {}
+    }
+
+    const easeOut = t => 1 - Math.pow(1 - t, 3);
+    const clamp = v => Math.max(0, Math.min(1, v));
+
+    let done = false;
+    function finish() {
+      if (done) return;
+      done = true;
+      if (window.AldemBridge && window.AldemBridge.finishIntro) {
+        window.AldemBridge.finishIntro();
+      }
+    }
+
+    const start = performance.now();
+    document.body.addEventListener("click", () => {
+      if (performance.now() - start > 350) finish();
+    });
+    playAudio();
+
+    function frame(now) {
+      const sec = (now - start) / 1000;
+      ctx.fillStyle = "#05070B";
+      ctx.fillRect(0, 0, W, H);
+
+      const cx = W / 2;
+      const cy = H * 0.44;
+      const scale = Math.min(W, H) * 0.14;
+      const breath = sec > 3.1 ? 1 + Math.sin((sec - 3.1) * 9) * 0.025 : 1;
+      const fadeOut = sec > 3.45 ? 1 - clamp((sec - 3.45) / 0.55) : 1;
+
+      ctx.save();
+      ctx.globalAlpha = fadeOut;
+
+      const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, scale * 2.5);
+      glow.addColorStop(0, "rgba(56, 189, 248, " + (0.28 * clamp(sec / 2.2)) + ")");
+      glow.addColorStop(1, "rgba(5, 7, 11, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
+
+      frags.forEach(f => {
+        const p = easeOut(clamp((sec - f.delay) / 1.95));
+        const x = cx + f.sx * (1 - p) + f.tx * scale * breath * p;
+        const y = cy + f.sy * (1 - p) + f.ty * scale * breath * p;
+        const r = f.rot * (1 - p);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(r);
+        ctx.fillStyle = f.color;
+        ctx.globalAlpha = fadeOut * (0.25 + 0.75 * p);
+        ctx.beginPath();
+        ctx.moveTo(0, -f.size);
+        ctx.lineTo(f.size * 0.72, 0);
+        ctx.lineTo(0, f.size);
+        ctx.lineTo(-f.size * 0.72, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      });
+
+      if (sec >= 2.15 && sec <= 3.15) {
+        const fp = (sec - 2.15) / 1.0;
+        const fx = W * (fp * 1.4 - 0.2);
+        const flare = ctx.createLinearGradient(fx - 140, cy, fx + 140, cy);
+        flare.addColorStop(0, "rgba(125,211,252,0)");
+        flare.addColorStop(0.5, "rgba(255,255,255," + Math.sin(fp * Math.PI) * 0.9 + ")");
+        flare.addColorStop(1, "rgba(192,132,252,0)");
+        ctx.fillStyle = flare;
+        ctx.fillRect(0, cy - 3, W, 6);
+      }
+
+      ctx.restore();
+
+      const titleIn = easeOut(clamp((sec - 2.2) / 0.75));
+      titleEl.style.opacity = (titleIn * fadeOut).toFixed(3);
+      titleEl.style.transform =
+        "translateY(" + ((1 - titleIn) * 10).toFixed(1) + "px) scale(" + (0.98 + 0.02 * titleIn).toFixed(3) + ")";
+
+      if (sec >= 4.0) {
+        finish();
+        return;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
