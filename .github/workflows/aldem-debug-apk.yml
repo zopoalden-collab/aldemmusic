@@ -13,6 +13,105 @@ jobs:
       - name: Descargar codigo
         uses: actions/checkout@v4
 
+      - name: Buscar aviso y Discord
+        run: |
+          python3 - <<'EOF'
+          import pathlib
+
+          xml_terms = [
+              "something new",
+              "simpmusic.org",
+              "visit blog",
+              "deep dives",
+              "ask the community",
+              "simpmusic_app",
+              "report a bug",
+              "github issues",
+              "help &amp; feedback",
+              "help_and_feedback",
+          ]
+          kt_terms = [
+              "simpmusic.org",
+              "something new",
+              "visit blog",
+              "engineering notes",
+              "simpmusic_app",
+              "ask the community",
+              "discord",
+              "reddit",
+              "visit_blog",
+              "blog_dialog",
+              "show_blog",
+              "new_from_dev",
+              "help_and_feedback",
+              "help_feedback",
+              "report_a_bug",
+              "github_issues",
+              "blog",
+          ]
+
+          keys = set()
+          for f in sorted(pathlib.Path(".").rglob("*.xml")):
+            if any(p in f.parts for p in (".git", "build", ".gradle")):
+              continue
+            if f.parent.name.startswith("values-"):
+              continue
+            try:
+              lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
+            except Exception:
+              continue
+            for i, line in enumerate(lines):
+              low = line.lower()
+              if any(t in low for t in xml_terms):
+                print(f"[XML] {f}:{i+1}: {line.strip()[:180]}")
+                if '<string ' in line and 'name="' in line:
+                  k = line.split('name="', 1)[1].split('"', 1)[0]
+                  if k and len(k) < 60:
+                    keys.add(k.lower())
+
+          print("\nCLAVES XML:", sorted(keys))
+
+          all_kt_terms = set(kt_terms) | keys
+          total = 0
+          for f in sorted(pathlib.Path(".").rglob("*.kt")):
+            if total >= 30:
+              print("\n(Limite de 30 bloques alcanzado)")
+              break
+            if any(p in f.parts for p in (".git", "build", ".gradle")):
+              continue
+            try:
+              lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
+            except Exception:
+              continue
+            matched = []
+            for i, line in enumerate(lines):
+              s = line.strip()
+              if s.startswith("import "):
+                continue
+              low = line.lower()
+              if any(t in low for t in all_kt_terms):
+                matched.append(i)
+            if not matched:
+              continue
+            print(f"\n=== [KT] {f} ({len(matched)} lineas) ===")
+            printed = set()
+            in_file = 0
+            for idx in matched:
+              if in_file >= 6 or total >= 30:
+                break
+              if idx in printed:
+                continue
+              start = max(0, idx - 2)
+              end = min(len(lines), idx + 3)
+              print(f"--- L{start+1}-L{end} ---")
+              for j in range(start, end):
+                mark = ">>" if j == idx else "  "
+                print(f"{mark} {j+1}: {lines[j][:180]}")
+                printed.add(j)
+              in_file += 1
+              total += 1
+          EOF
+
       - name: Instalar Java 21
         uses: actions/setup-java@v4
         with:
