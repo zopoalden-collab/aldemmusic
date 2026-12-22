@@ -1,4 +1,4 @@
-name: AldemMusic Debug APK
+name: AldemMusic Release APK
 
 on:
   workflow_dispatch:
@@ -13,95 +13,52 @@ jobs:
       - name: Descargar codigo
         uses: actions/checkout@v4
 
-      - name: Inspeccionar fluidez Android
+      - name: Inspeccionar audio Android
         run: |
           python3 - <<'EOF'
           import pathlib
 
-          # 1) Resto de androidApp/build.gradle.kts (lineas 141 al final)
-          g = pathlib.Path("androidApp/build.gradle.kts")
-          if g.exists():
-            lines = g.read_text(encoding="utf-8", errors="ignore").splitlines()
-            print(f"=== [GRADLE 141+] {g} ({len(lines)} lineas) ===")
-            for i in range(140, len(lines)):
+          m3 = pathlib.Path("core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt")
+          if m3.exists():
+            lines = m3.read_text(encoding="utf-8", errors="ignore").splitlines()
+            print(f"=== [MEDIA3 MODULE 560+] ({len(lines)} lineas) ===")
+            for i in range(559, len(lines)):
               print(f"{i+1}: {lines[i][:160]}")
 
-          # 2) Reglas actuales de ProGuard/R8 (ultimas 25 lineas)
-          pr = pathlib.Path("androidApp/proguard-rules.pro")
-          if pr.exists():
-            plines = pr.read_text(encoding="utf-8", errors="ignore").splitlines()
-            print(f"\n=== [PROGUARD] {pr} ({len(plines)} lineas) ===")
-            for i, l in enumerate(plines[-25:], start=max(1, len(plines) - 24)):
-              print(f"{i}: {l[:160]}")
-
-          # 3) Resto de MainActivity.kt (lineas 141 al final)
-          ma = pathlib.Path("androidApp/src/main/java/com/maxrave/simpmusic/MainActivity.kt")
-          if ma.exists():
-            lines = ma.read_text(encoding="utf-8", errors="ignore").splitlines()
-            print(f"\n=== [MAIN 141+] {ma} ({len(lines)} lineas) ===")
-            for i in range(140, len(lines)):
-              print(f"{i+1}: {lines[i][:160]}")
-
-          # 4) Modulos de media del repo
-          print("\n=== [MEDIA MODULES] ===")
-          for p in sorted(pathlib.Path(".").glob("core/media/**/build.gradle.kts")):
-            print(f"MOD: {p}")
-
-          # 5) Archivos clave Android/commonMain (sin iOS ni PC)
-          skip_parts = (".git", "build", ".gradle", "iosMain", "jvmMain", "media-jvm-mpv", "desktopApp")
-          print("\n=== [ANDROID PLAYER FILES] ===")
-          fc = 0
-          for f in sorted(pathlib.Path(".").rglob("*.kt")):
-            if any(x in f.parts for x in skip_parts):
-              continue
-            low = str(f).lower()
-            if any(k in low for k in ("exo", "media3", "loadcontrol", "mediacache", "audiocache", "service")):
-              if "mediaservice" in low or "media3" in low or "exo" in low or "cache" in low or "loadcontrol" in low:
-                print(f"FILE: {f}")
-                fc += 1
-                if fc >= 30:
-                  print("... (limite 30 archivos)")
-                  break
-
-          # 6) Buffer, cache, LoadControl y precarga SOLO en Android/commonMain
           terms = [
               "DefaultLoadControl",
               "setBufferDurationsMs",
-              "setPrioritizeTimeOverSizeThresholds",
-              "SimpleCache",
-              "LeastRecentlyUsedCacheEvictor",
-              "CacheDataSource",
-              "ResolvingDataSource",
               "ExoPlayer.Builder",
+              "onMediaItemTransition",
               "prefetch",
               "preload",
               "prepareNext",
-              "setSeekBackIncrementMs",
-              "setAudioAttributes",
-              "playerCache",
-              "downloadCache",
+              "maxBuffer",
+              "minBuffer",
+              "playbackBuffer",
+              "setPrioritizeTimeOverSizeThresholds",
+              "PLAYER_CACHE",
+              "cacheSize",
+              "getCacheSize",
           ]
-          print("\n=== [ANDROID BUFFER / CACHE] ===")
+          print("\n=== [EXOPLAYER / BUFFER / PRELOAD] ===")
           shown = 0
-          for f in sorted(pathlib.Path(".").rglob("*.kt")):
-            if any(x in f.parts for x in skip_parts):
+          for root_s in ["core/media/media3/src/main", "core/data/src/androidMain", "core/data/src/commonMain/kotlin/com/maxrave/data/mediaservice"]:
+            root = pathlib.Path(root_s)
+            if not root.exists():
               continue
-            try:
+            for f in sorted(root.rglob("*.kt")):
               lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
-            except Exception:
-              continue
-            for i, l in enumerate(lines):
-              st = l.strip()
-              if st.startswith("import ") or st.startswith("//"):
-                continue
-              if any(t in l for t in terms):
-                print(f"{f}:{i+1}: {st[:150]}")
-                shown += 1
-                if shown >= 70:
-                  print("... (limite 70 lineas)")
-                  break
-            if shown >= 70:
-              break
+              for i, l in enumerate(lines):
+                st = l.strip()
+                if st.startswith("import ") or st.startswith("//"):
+                  continue
+                if any(t in l for t in terms):
+                  print(f"{f}:{i+1}: {st[:155]}")
+                  shown += 1
+                  if shown >= 90:
+                    print("... (limite 90 lineas)")
+                    raise SystemExit(0)
           EOF
 
       - name: Instalar Java 21
@@ -113,7 +70,7 @@ jobs:
       - name: Preparar Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Cambiar nombre y activar intro
+      - name: Cambiar nombre a AldemMusic
         run: |
           python3 - <<'EOF'
           import pathlib, re
@@ -145,62 +102,6 @@ jobs:
             if nt != t:
               any_mf.write_text(nt, encoding="utf-8")
               print("Label actualizado:", any_mf)
-
-          mf = pathlib.Path("androidApp/src/main/AndroidManifest.xml")
-          if mf.exists():
-            txt = mf.read_text(encoding="utf-8")
-            if "AldemIntroActivity" not in txt:
-              flags_hit = {"main": False, "alias": 0}
-
-              def strip_main_launcher(match):
-                block = match.group(0)
-                header = block.split(">", 1)[0]
-                if "MainActivity" in header and "android.intent.category.LAUNCHER" in block:
-                  flags_hit["main"] = True
-                  block = re.sub(r'\s*<action\s+android:name="android\.intent\.action\.MAIN"\s*/>\s*', '\n', block)
-                  block = re.sub(r'\s*<category\s+android:name="android\.intent\.category\.LAUNCHER"\s*/>\s*', '\n', block)
-                  block = re.sub(r'\s*<intent-filter\b[^>]*>\s*</intent-filter>\s*', '\n', block)
-                return block
-
-              def redirect_alias(match):
-                block = match.group(0)
-                if "android.intent.category.LAUNCHER" in block and "MainActivity" in block:
-                  new_block, n = re.subn(
-                    r'android:targetActivity="[^"]*MainActivity"',
-                    'android:targetActivity="com.maxrave.simpmusic.AldemIntroActivity"',
-                    block
-                  )
-                  if n > 0:
-                    flags_hit["alias"] += n
-                  return new_block
-                return block
-
-              txt = re.sub(r'<activity\b[^>]*(?<!/)>(?:(?!</activity>).)*?</activity>', strip_main_launcher, txt, flags=re.DOTALL)
-              txt = re.sub(r'<activity-alias\b[^>]*(?<!/)>(?:(?!</activity-alias>).)*?</activity-alias>', redirect_alias, txt, flags=re.DOTALL)
-
-              launcher_filter = ""
-              if flags_hit["alias"] == 0:
-                launcher_filter = """
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>"""
-
-              intro_xml = f"""
-                  <activity
-                      android:name="com.maxrave.simpmusic.AldemIntroActivity"
-                      android:exported="true"
-                      android:configChanges="orientation|screenSize|keyboardHidden"
-                      android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">{launcher_filter}
-                  </activity>"""
-
-              if "<activity-alias" in txt:
-                txt = re.sub(r'(<activity-alias\b)', lambda m: intro_xml + "\n        " + m.group(1), txt, count=1)
-              else:
-                txt = txt.replace("</application>", intro_xml + "\n    </application>", 1)
-
-              mf.write_text(txt, encoding="utf-8")
-              print("Manifest actualizado:", flags_hit)
           EOF
 
       - name: Quitar aviso y HELP & FEEDBACK
@@ -287,14 +188,208 @@ jobs:
               print("OK MainActivity: Blog RSS Worker desactivado:", n_rss)
           EOF
 
+      - name: Optimizar Release e intro encima de MainActivity
+        run: |
+          python3 - <<'EOF'
+          import pathlib, re
+
+          # 1) Manifest: asegurar que MainActivity sea el lanzador directo (sin salto de AldemIntroActivity)
+          mf = pathlib.Path("androidApp/src/main/AndroidManifest.xml")
+          if mf.exists():
+            txt = mf.read_text(encoding="utf-8")
+            if "AldemIntroActivity" in txt:
+              txt, n_alias = re.subn(
+                r'android:targetActivity="[^"]*AldemIntroActivity"',
+                'android:targetActivity="com.maxrave.simpmusic.MainActivity"',
+                txt
+              )
+              if n_alias == 0 and "android.intent.category.LAUNCHER" in txt:
+                def move_launcher(m):
+                  blk = m.group(0)
+                  if "AldemIntroActivity" in blk.split(">", 1)[0]:
+                    blk = re.sub(r'\s*<intent-filter\b[^>]*>.*?LAUNCHER.*?</intent-filter>\s*', '\n', blk, flags=re.DOTALL)
+                  return blk
+                txt = re.sub(r'<activity\b[^>]*(?<!/)>(?:(?!</activity>).)*?</activity>', move_launcher, txt, flags=re.DOTALL)
+                if "android.intent.category.LAUNCHER" not in txt:
+                  lf = """
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>"""
+                  def put_launcher(m):
+                    blk = m.group(0)
+                    if "MainActivity" in blk.split(">", 1)[0]:
+                      return blk.replace("</activity>", lf + "\n        </activity>", 1)
+                    return blk
+                  txt = re.sub(r'<activity\b[^>]*(?<!/)>(?:(?!</activity>).)*?</activity>', put_launcher, txt, flags=re.DOTALL)
+              mf.write_text(txt, encoding="utf-8")
+              print("OK AndroidManifest: MainActivity restaurado como inicio directo, alias:", n_alias)
+            else:
+              print("OK AndroidManifest: ya inicia MainActivity directo")
+
+          # 2) aldem_intro.html: evitar la pausa extra de 420ms en negro antes de fundir a la app
+          intro_html = pathlib.Path("androidApp/src/main/assets/aldem_intro.html")
+          if intro_html.exists():
+            ht = intro_html.read_text(encoding="utf-8")
+            ht_new, n_ms = re.subn(
+              r'(window\.AldemBridge\.finishIntro\(\);\s*\}\s*\}\s*catch\s*\(e\)\s*\{\s*\}\s*\},\s*)420(\s*\);)',
+              r'\g<1>60\g<2>',
+              ht
+            )
+            if n_ms > 0:
+              intro_html.write_text(ht_new, encoding="utf-8")
+              print("OK aldem_intro.html: pausa negra reducida (420ms -> 60ms)")
+            else:
+              print("INFO aldem_intro.html: sin cambio en timeout finishIntro")
+          else:
+            print("AVISO: no se encontro androidApp/src/main/assets/aldem_intro.html")
+
+          # 3) MainActivity.kt: quitar checkOfficialBuild y montar intro encima de App(viewModel)
+          ma = pathlib.Path("androidApp/src/main/java/com/maxrave/simpmusic/MainActivity.kt")
+          if ma.exists():
+            txt = ma.read_text(encoding="utf-8")
+
+            # 3a) Desactivar bloqueo de copia no oficial en Release
+            txt, n_off = re.subn(
+              r'if\s*\(\s*!BuildConfig\.DEBUG\s*\)\s*(viewModel\.checkOfficialBuild\b)',
+              r'if (false && !BuildConfig.DEBUG) \1',
+              txt
+            )
+            print("OK MainActivity: checkOfficialBuild desactivado:", n_off)
+
+            # 3b) Importar fillMaxSize si falta
+            if "import androidx.compose.foundation.layout.fillMaxSize" not in txt:
+              txt, n_imp = re.subn(
+                r'(package\s+com\.maxrave\.simpmusic\s*\n)',
+                r'\1\nimport androidx.compose.foundation.layout.fillMaxSize\n',
+                txt,
+                count=1
+              )
+              print("OK MainActivity: import fillMaxSize:", n_imp)
+
+            # 3c) Reemplazar setContent { App(viewModel) } con Box + WebView overlay
+            overlay = r'''setContent {
+            val showIntro = androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(savedInstanceState == null)
+            }
+            androidx.compose.foundation.layout.Box(
+                modifier = androidx.compose.ui.Modifier.fillMaxSize()
+            ) {
+                App(viewModel)
+                if (showIntro.value) {
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+                            var closed = false
+                            val wv = android.webkit.WebView(ctx)
+                            val closeIntro = {
+                                if (!closed) {
+                                    closed = true
+                                    wv.animate()
+                                        .alpha(0f)
+                                        .setDuration(380L)
+                                        .withEndAction {
+                                            showIntro.value = false
+                                        }
+                                        .start()
+                                }
+                            }
+                            val fallback = Runnable { closeIntro() }
+                            wv.tag = Pair(mainHandler, fallback)
+                            wv.setBackgroundColor(android.graphics.Color.BLACK)
+                            wv.webViewClient = android.webkit.WebViewClient()
+                            wv.webChromeClient = android.webkit.WebChromeClient()
+                            wv.settings.javaScriptEnabled = true
+                            wv.settings.domStorageEnabled = true
+                            wv.settings.mediaPlaybackRequiresUserGesture = false
+                            wv.addJavascriptInterface(
+                                AldemOverlayBridge {
+                                    mainHandler.post { closeIntro() }
+                                },
+                                "AldemBridge"
+                            )
+                            wv.loadUrl("file:///android_asset/aldem_intro.html")
+                            mainHandler.postDelayed(fallback, 4500L)
+                            wv
+                        },
+                        onRelease = { wv ->
+                            val meta = wv.tag as? Pair<*, *>
+                            val h = meta?.first as? android.os.Handler
+                            val r = meta?.second as? Runnable
+                            if (h != null && r != null) h.removeCallbacks(r)
+                            wv.animate().cancel()
+                            wv.removeJavascriptInterface("AldemBridge")
+                            wv.stopLoading()
+                            wv.destroy()
+                        }
+                    )
+                }
+            }
+        }'''
+            pat_sc = r'setContent\s*\{\s*App\s*\(\s*viewModel\s*\)\s*\}'
+            txt, n_sc = re.subn(pat_sc, lambda _: overlay, txt, count=1)
+            print("OK MainActivity: intro superpuesta en setContent:", n_sc)
+
+            if n_sc > 0 and "class AldemOverlayBridge" not in txt:
+              txt += '''
+
+class AldemOverlayBridge(private val onFinish: () -> Unit) {
+    @android.webkit.JavascriptInterface
+    fun finishIntro() {
+        onFinish()
+    }
+}
+'''
+              print("OK MainActivity: AldemOverlayBridge agregado")
+
+            ma.write_text(txt, encoding="utf-8")
+
+          # 4) ProGuard: proteger el puente JavaScript cuando R8 optimice Release
+          pr = pathlib.Path("androidApp/proguard-rules.pro")
+          if pr.exists():
+            pt = pr.read_text(encoding="utf-8")
+            rule_marker = "AldemOverlayBridge"
+            if rule_marker not in pt:
+              if not pt.endswith("\n"):
+                pt += "\n"
+              pt += """
+# AldemMusic intro JS bridge
+-keep class com.maxrave.simpmusic.AldemOverlayBridge { *; }
+-keep class com.maxrave.simpmusic.AldemIntroActivity { *; }
+-keep class com.maxrave.simpmusic.AldemIntroActivity$** { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+"""
+              pr.write_text(pt, encoding="utf-8")
+              print("OK proguard-rules.pro: reglas JS bridge agregadas")
+
+          # 5) androidApp/build.gradle.kts: firmar Release con keystore debug para poder instalarlo
+          g = pathlib.Path("androidApp/build.gradle.kts")
+          if g.exists():
+            gt = g.read_text(encoding="utf-8")
+            m_bt = re.search(r'buildTypes\s*\{', gt)
+            if m_bt:
+              m_rel = re.search(r'\brelease\s*\{', gt[m_bt.end():])
+              if m_rel:
+                ins = m_bt.end() + m_rel.end()
+                if "signingConfig" not in gt[ins:ins+600]:
+                  gt = gt[:ins] + '\n            signingConfig = signingConfigs.getByName("debug")' + gt[ins:]
+                  g.write_text(gt, encoding="utf-8")
+                  print("OK build.gradle.kts: signingConfig debug agregado a release")
+                else:
+                  print("INFO build.gradle.kts: release ya tiene signingConfig")
+          EOF
+
       - name: Dar permiso a gradlew
         run: chmod +x gradlew
 
-      - name: Compilar APK Debug
-        run: ./gradlew :androidApp:assembleDebug --stacktrace
+      - name: Compilar APK Release optimizado
+        run: ./gradlew :androidApp:assembleRelease --stacktrace
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
-          name: AldemMusic-debug-apk
-          path: androidApp/build/outputs/apk/debug/*.apk
+          name: AldemMusic-release-apk
+          path: androidApp/build/outputs/apk/release/*.apk
