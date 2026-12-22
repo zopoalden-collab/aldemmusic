@@ -22,6 +22,97 @@ jobs:
       - name: Preparar Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Cambiar nombre y activar intro
+        run: |
+          python3 - <<'EOF'
+          import pathlib, re
+
+          APP_NAME = "AldemMusic"
+          skip = ("://", "github", "maxrave", "discord", ".org", ".com", ".net", ".io", "@")
+
+          for root in [pathlib.Path("androidApp/src"), pathlib.Path("composeApp/src/commonMain/composeResources")]:
+            if not root.exists():
+              continue
+            for f in root.rglob("*.xml"):
+              if "values" not in f.parent.name:
+                continue
+              txt = f.read_text(encoding="utf-8")
+              def repl_string(m):
+                prefix, val, suffix = m.group(1), m.group(2), m.group(3)
+                if any(k in val.lower() for k in skip):
+                  return m.group(0)
+                new_val = re.sub(r"\bSimpMusic(\s*(Dev|Debug))?\b", APP_NAME, val, flags=re.IGNORECASE)
+                return prefix + new_val + suffix
+              new = re.sub(r'(<string\b[^>]*>)([^<]+)(</string>)', repl_string, txt)
+              if new != txt:
+                f.write_text(new, encoding="utf-8")
+                print("Nombre actualizado:", f)
+
+          for any_mf in pathlib.Path("androidApp/src").rglob("AndroidManifest.xml"):
+            t = any_mf.read_text(encoding="utf-8")
+            nt = re.sub(r'android:label="SimpMusic([^"]*)"', f'android:label="{APP_NAME}"', t, flags=re.IGNORECASE)
+            if nt != t:
+              any_mf.write_text(nt, encoding="utf-8")
+              print("Label actualizado:", any_mf)
+
+          mf = pathlib.Path("androidApp/src/main/AndroidManifest.xml")
+          if mf.exists():
+            txt = mf.read_text(encoding="utf-8")
+            if "AldemIntroActivity" not in txt:
+              flags_hit = {"main": False, "alias": 0}
+
+              def strip_main_launcher(match):
+                block = match.group(0)
+                header = block.split(">", 1)[0]
+                if "MainActivity" in header and "android.intent.category.LAUNCHER" in block:
+                  flags_hit["main"] = True
+                  block = re.sub(r'\s*<action\s+android:name="android\.intent\.action\.MAIN"\s*/>\s*', '\n', block)
+                  block = re.sub(r'\s*<category\s+android:name="android\.intent\.category\.LAUNCHER"\s*/>\s*', '\n', block)
+                  block = re.sub(r'\s*<intent-filter\b[^>]*>\s*</intent-filter>\s*', '\n', block)
+                return block
+
+              def redirect_alias(match):
+                block = match.group(0)
+                if "android.intent.category.LAUNCHER" in block and "MainActivity" in block:
+                  new_block, n = re.subn(
+                    r'android:targetActivity="[^"]*MainActivity"',
+                    'android:targetActivity="com.maxrave.simpmusic.AldemIntroActivity"',
+                    block
+                  )
+                  if n > 0:
+                    flags_hit["alias"] += n
+                  return new_block
+                return block
+
+              txt = re.sub(r'<activity\b[^>]*(?<!/)>(?:(?!</activity>).)*?</activity>', strip_main_launcher, txt, flags=re.DOTALL)
+              txt = re.sub(r'<activity-alias\b[^>]*(?<!/)>(?:(?!</activity-alias>).)*?</activity-alias>', redirect_alias, txt, flags=re.DOTALL)
+
+              launcher_filter = ""
+              if flags_hit["alias"] == 0:
+                launcher_filter = """
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>"""
+
+              intro_xml = f"""
+                  <activity
+                      android:name="com.maxrave.simpmusic.AldemIntroActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">{launcher_filter}
+                  </activity>"""
+
+              if "<activity-alias" in txt:
+                txt = re.sub(r'(<activity-alias\b)', lambda m: intro_xml + "\n        " + m.group(1), txt, count=1)
+              else:
+                txt = txt.replace("</application>", intro_xml + "\n    </application>", 1)
+
+              mf.write_text(txt, encoding="utf-8")
+              print("Manifest actualizado:", flags_hit)
+              print(txt)
+          EOF
+
       - name: Dar permiso a gradlew
         run: chmod +x gradlew
 
