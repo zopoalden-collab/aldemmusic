@@ -982,7 +982,7 @@ jobs:
           python3 - <<'EOF'
           import pathlib, re
 
-          CREDIT_TEXT = "maxrave-dev · Mod: Alden"
+          CREDIT_TEXT = "Alden"
 
           def find_matching_close(text, start_idx, open_ch, close_ch):
             depth = 0
@@ -1103,6 +1103,60 @@ jobs:
               i += 1
             return n
 
+          def strip_comments_and_urls(text, remove_urls=True):
+            out = []
+            i = 0
+            n = len(text)
+            tr = '"' * 3
+            while i < n:
+              if text[i:i+2] == "/*":
+                ec = text.find("*/", i + 2)
+                i = n if ec == -1 else ec + 2
+                out.append(" ")
+              elif text[i:i+2] == "//":
+                nl = text.find("\n", i)
+                i = n if nl == -1 else nl
+                out.append(" ")
+              elif text[i:i+3] == tr:
+                ec = text.find(tr, i + 3)
+                j = n if ec == -1 else ec + 3
+                lit = text[i:j]
+                if remove_urls:
+                  lit = re.sub(r'https?://[^\s"\')]+', ' ', lit, flags=re.IGNORECASE)
+                out.append(lit)
+                i = j
+              elif text[i] == '"':
+                j = i + 1
+                while j < n:
+                  if text[j] == "\\":
+                    j += 2
+                    continue
+                  if text[j] == '"':
+                    j += 1
+                    break
+                  j += 1
+                lit = text[i:j]
+                if remove_urls:
+                  lit = re.sub(r'https?://[^\s"\')]+', ' ', lit, flags=re.IGNORECASE)
+                out.append(lit)
+                i = j
+              elif text[i] == "'":
+                j = i + 1
+                while j < n:
+                  if text[j] == "\\":
+                    j += 2
+                    continue
+                  if text[j] == "'":
+                    j += 1
+                    break
+                  j += 1
+                out.append(text[i:j])
+                i = j
+              else:
+                out.append(text[i])
+                i += 1
+            return "".join(out)
+
           def scan_top_items(body):
             items = []
             i = 0
@@ -1180,6 +1234,20 @@ jobs:
               i = j + len(word)
             return items
 
+          def find_trailing_body(chunk):
+            p_open = chunk.find("(")
+            if p_open == -1:
+              return -1, -1
+            p_end = find_matching_close(chunk, p_open, "(", ")")
+            if p_end == -1:
+              return -1, -1
+            b_start = skip_ws_comments(chunk, p_end)
+            if b_start < len(chunk) and chunk[b_start] == "{":
+              b_end = find_matching_close(chunk, b_start, "{", "}")
+              if b_end != -1:
+                return b_start, b_end
+            return -1, -1
+
           def strip_open_uri(chunk):
             out = chunk
             idx = 0
@@ -1215,6 +1283,19 @@ jobs:
             "get notified when a new blog post",
             "buy me a coffee",
             "if you love my work",
+            "give me a coffee",
+          )
+          rem_code_tokens = (
+            "buymeacoffee",
+            "buy_me_a_coffee",
+            "give_me_a_coffee",
+            "love_my_work",
+            "ko-fi",
+            "kofi",
+            "helplinks.buy_me",
+            "helplinks.kofi",
+            "helplinks.donate",
+            "donate_url",
           )
           keys_remove = set()
           keys_author_val = set()
@@ -1244,10 +1325,8 @@ jobs:
               elif any(p in vl for p in rem_phrases):
                 keys_remove.add(k)
                 print(f"XML_REMOVE: {k} = {v}")
-              elif "maxrave-dev" in vl and "http" not in vl and "://" not in vl and "github" not in vl:
-                print(f"XML_DEV_EXTRA: {k} = {v}")
 
-          # 2) Reemplazar maxrave-dev por CREDIT_TEXT en strings.xml (sin tocar URLs)
+          # 2) Reemplazar maxrave-dev por CREDIT_TEXT ("Alden") en strings.xml (sin tocar URLs)
           xml_updated = 0
           for xf in sorted(res_root.rglob("strings.xml")):
             if "values" not in xf.parent.name:
@@ -1270,27 +1349,26 @@ jobs:
               xml_updated += 1
           print("OK strings.xml actualizados con CREDIT_TEXT:", xml_updated)
 
-          # 3) Localizar el archivo Kotlin que dibuja ABOUT US y quitar los items no deseados
+          # 3) Limpiar ABOUT US (sin confundir URLs de Buy me a coffee con Author)
           about_refs = [f"Res.string.{k}" for k in keys_about] or ["Res.string.about_us"]
           rem_res = [f"Res.string.{k}" for k in keys_remove]
           keep_res = [f"Res.string.{k}" for k in (keys_keep | keys_about)]
           author_res = [f"Res.string.{k}" for k in (keys_author_title | keys_author_val)]
           keep_lits = ("third party", "third_party", "open_source", "open source", "description and licenses")
+          wrapper_names = ("Column", "Box", "Card", "Surface", "Row", "AnimatedVisibility", "if")
 
           def patch_block(body, depth=0):
             items = scan_top_items(body)
             if depth == 0 and len(items) == 1 and items[0][0] in ("Column", "Box", "Card", "Surface"):
               w, s, e, *_ = items[0]
               sub = body[s:e]
-              b_idx = sub.find("{")
+              b_idx, b_end = find_trailing_body(sub)
               if b_idx != -1:
-                b_end = find_matching_close(sub, b_idx, "{", "}")
-                if b_end != -1:
-                  inner = sub[b_idx + 1 : b_end - 1]
-                  new_inner, rm_c, lk_c = patch_block(inner, depth + 1)
-                  if rm_c > 0 or lk_c > 0:
-                    new_sub = sub[:b_idx + 1] + new_inner + sub[b_end - 1:]
-                    return body[:s] + new_sub + body[e:], rm_c, lk_c
+                inner = sub[b_idx + 1 : b_end - 1]
+                new_inner, rm_c, lk_c = patch_block(inner, depth + 1)
+                if rm_c > 0 or lk_c > 0:
+                  new_sub = sub[:b_idx + 1] + new_inner + sub[b_end - 1:]
+                  return body[:s] + new_sub + body[e:], rm_c, lk_c
 
             flags = []
             edits = []
@@ -1298,25 +1376,52 @@ jobs:
             lk_count = 0
             for idx, (word, s, e, pch, pw, nch, nw) in enumerate(items):
               chunk = body[s:e]
-              clow = chunk.lower()
+              clean_no_urls = strip_comments_and_urls(chunk, remove_urls=True)
+              clean_with_urls = strip_comments_and_urls(chunk, remove_urls=False)
+              clow_no_urls = clean_no_urls.lower()
+              clow_with_urls = clean_with_urls.lower()
               first_line = next((ln.strip() for ln in chunk.splitlines() if ln.strip()), "")[:100]
-              print(f"ABOUT_ITEM [{word}]: {first_line}")
+              print(f"ABOUT_ITEM[d={depth}] [{word}]: {first_line}")
 
               is_div = word in ("HorizontalDivider", "Divider", "SettingDivider", "SettingsDivider")
               bad_ctx = pch in ("=", ",", ":", "(", "+", ".") or pw in ("return", "else") or nch in (",", ".", "?", "+", "&", "|") or nw == "else"
-              is_rem = any(re.search(rf"\b{re.escape(p)}\b", chunk) for p in rem_res) or any(lit in clow for lit in rem_phrases)
-              is_keep = any(re.search(rf"\b{re.escape(p)}\b", chunk) for p in keep_res) or any(kl in clow for kl in keep_lits)
-              is_author = any(re.search(rf"\b{re.escape(p)}\b", chunk) for p in author_res) or ("maxrave-dev" in clow and "@maxrave_dev" not in clow)
+              is_rem = (
+                any(re.search(rf"\b{re.escape(p)}\b", clean_with_urls) for p in rem_res)
+                or any(lit in clow_with_urls for lit in rem_phrases)
+                or any(tok in clow_with_urls for tok in rem_code_tokens)
+              )
+              is_keep = (
+                any(re.search(rf"\b{re.escape(p)}\b", clean_no_urls) for p in keep_res)
+                or any(kl in clow_no_urls for kl in keep_lits)
+              )
+              is_author = (
+                any(re.search(rf"\b{re.escape(p)}\b", clean_no_urls) for p in author_res)
+                or ("maxrave-dev" in clow_no_urls and "@maxrave_dev" not in clow_no_urls)
+              )
 
               if is_rem and not is_keep and not is_author and not bad_ctx and not is_div:
                 flags.append("REM")
                 edits.append((s, e, ""))
                 rm_count += 1
                 print(f"  -> ELIMINAR [{word}]")
+              elif is_rem and (is_keep or is_author) and depth < 5 and word in wrapper_names:
+                b_idx, b_end = find_trailing_body(chunk)
+                if b_idx != -1:
+                  inner = chunk[b_idx + 1 : b_end - 1]
+                  new_inner, sub_rm, sub_lk = patch_block(inner, depth + 1)
+                  if sub_rm > 0 or sub_lk > 0:
+                    new_chunk = chunk[:b_idx + 1] + new_inner + chunk[b_end - 1:]
+                    edits.append((s, e, new_chunk))
+                    rm_count += sub_rm
+                    lk_count += sub_lk
+                    print(f"  -> LIMPIADO sub-bloque [{word}] (-{sub_rm} items)")
+                else:
+                  print(f"  -> OMITIDO sub-bloque sin cuerpo [{word}]")
+                flags.append("KEEP")
               else:
                 flags.append("DIV" if is_div else "KEEP")
                 if is_rem and (is_keep or is_author):
-                  print(f"  -> OMITIDO (mezcla con item protegido)")
+                  print(f"  -> OMITIDO (mezcla con item protegido: keep={is_keep}, author={is_author})")
                 if is_rem and bad_ctx:
                   print(f"  -> OMITIDO (contexto no seguro: prev={pch!r}/{pw!r} next={nch!r}/{nw!r})")
                 if is_author and not is_rem and "openUri" in chunk:
@@ -1326,7 +1431,6 @@ jobs:
                     lk_count += nc
                     print(f"  -> OK link de Author neutralizado ({nc})")
 
-            # Limpiar divisores huerfanos (inicial, final o repetidos)
             rem_set = set()
             last_vis = None
             first_seen = False
@@ -1384,7 +1488,6 @@ jobs:
                 else:
                   print("AVISO: SettingGroup sin bloque {} tras ')'")
 
-            # Reemplazar literal "maxrave-dev" en footer o subtitulo si esta escrito directo en Kotlin
             def repl_kt_lit(m):
               lit = m.group(0)
               ll = lit.lower()
@@ -1396,7 +1499,6 @@ jobs:
                 lit
               )
             lines = txt.splitlines(keepends=True)
-            lit_hits = 0
             for idx, ln in enumerate(lines):
               ll = ln.lower()
               if "maxrave-dev" in ll and not ln.strip().startswith(("//", "import ", "package ")):
@@ -1404,10 +1506,15 @@ jobs:
                   nln = re.sub(r'"[^"\n]*"', repl_kt_lit, ln)
                   if nln != ln:
                     lines[idx] = nln
-                    lit_hits += 1
                     print(f"OK literal footer/Author actualizado linea {idx+1}")
             txt = "".join(lines)
             kt.write_text(txt, encoding="utf-8")
+
+            # Diagnostico por si quedara alguna referencia a Buy me a coffee
+            for ln_idx, ln in enumerate(txt.splitlines()):
+              ll = ln.lower()
+              if any(tok in ll for tok in ("buy_me_a_coffee", "buy me a coffee", "buymeacoffee", "love_my_work", "ko-fi", "kofi")) and not ln.strip().startswith(("//", "import ")):
+                print(f"COFFEE_LEFT {kt}:{ln_idx+1}: {ln.strip()[:140]}")
 
           if not found_about:
             print("AVISO: no se encontro Res.string.about_us en kotlin")
@@ -1424,4 +1531,3 @@ jobs:
         with:
           name: AldemMusic-release-apk
           path: androidApp/build/outputs/apk/release/*.apk
-
