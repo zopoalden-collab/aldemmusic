@@ -13,54 +13,6 @@ jobs:
       - name: Descargar codigo
         uses: actions/checkout@v4
 
-      - name: Inspeccionar audio Android
-        run: |
-          python3 - <<'EOF'
-          import pathlib
-
-          m3 = pathlib.Path("core/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt")
-          if m3.exists():
-            lines = m3.read_text(encoding="utf-8", errors="ignore").splitlines()
-            print(f"=== [MEDIA3 MODULE 560+] ({len(lines)} lineas) ===")
-            for i in range(559, len(lines)):
-              print(f"{i+1}: {lines[i][:160]}")
-
-          terms = [
-              "DefaultLoadControl",
-              "setBufferDurationsMs",
-              "ExoPlayer.Builder",
-              "onMediaItemTransition",
-              "prefetch",
-              "preload",
-              "prepareNext",
-              "maxBuffer",
-              "minBuffer",
-              "playbackBuffer",
-              "setPrioritizeTimeOverSizeThresholds",
-              "PLAYER_CACHE",
-              "cacheSize",
-              "getCacheSize",
-          ]
-          print("\n=== [EXOPLAYER / BUFFER / PRELOAD] ===")
-          shown = 0
-          for root_s in ["core/media/media3/src/main", "core/data/src/androidMain", "core/data/src/commonMain/kotlin/com/maxrave/data/mediaservice"]:
-            root = pathlib.Path(root_s)
-            if not root.exists():
-              continue
-            for f in sorted(root.rglob("*.kt")):
-              lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
-              for i, l in enumerate(lines):
-                st = l.strip()
-                if st.startswith("import ") or st.startswith("//"):
-                  continue
-                if any(t in l for t in terms):
-                  print(f"{f}:{i+1}: {st[:155]}")
-                  shown += 1
-                  if shown >= 90:
-                    print("... (limite 90 lineas)")
-                    raise SystemExit(0)
-          EOF
-
       - name: Instalar Java 21
         uses: actions/setup-java@v4
         with:
@@ -104,7 +56,7 @@ jobs:
               print("Label actualizado:", any_mf)
           EOF
 
-      - name: Quitar aviso y HELP & FEEDBACK
+      - name: Quitar promociones, mensajes y HELP & FEEDBACK
         run: |
           python3 - <<'EOF'
           import pathlib, re
@@ -145,6 +97,7 @@ jobs:
               i += 1
             return -1
 
+          # 1) SettingScreen.kt: quitar tarjeta HELP & FEEDBACK (Discord, GitHub issues, Reddit)
           ss = pathlib.Path("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt")
           if ss.exists():
             txt = ss.read_text(encoding="utf-8")
@@ -160,6 +113,7 @@ jobs:
                 else:
                   print("AVISO SettingScreen:", sg, end)
 
+          # 2) HomeScreen.kt: quitar menu Help & feedback y TODOS los dialogos/banners promocionales
           hs = pathlib.Path("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/HomeScreen.kt")
           if hs.exists():
             txt = hs.read_text(encoding="utf-8")
@@ -172,28 +126,77 @@ jobs:
                 if end != -1 and "showHelp = true" in block and "signedIn" not in block:
                   txt = txt[:dm] + txt[end:]
                   print("OK HomeScreen: DropdownMenuItem Help & feedback eliminado")
-            txt, n_help = re.subn(r"\bif\s*\(\s*showHelp\s*\)", "if (false && showHelp)", txt)
-            txt, n_blog_set = re.subn(r"\bshowBlogPromoDialog\s*=\s*true\b", "showBlogPromoDialog = false", txt)
-            txt, n_blog_if = re.subn(r"\bif\s*\(\s*showBlogPromoDialog\s*\)", "if (false && showBlogPromoDialog)", txt)
-            print(f"OK HomeScreen flags -> showHelp:{n_help}, blogSet:{n_blog_set}, blogIf:{n_blog_if}")
+
+            flags = [
+              "showHelp",
+              "showBlogPromoDialog",
+              "showFootgunsDialog",
+              "showReviewDialog",
+              "showRequestShareLyricsPermissions",
+            ]
+            for fl in flags:
+              txt, n_set = re.subn(rf"\b{fl}\s*=\s*true\b", f"{fl} = false", txt)
+              txt, n_if = re.subn(rf"\bif\s*\(\s*{fl}\s*\)", f"if (false && {fl})", txt)
+              print(f"OK HomeScreen {fl} -> set:{n_set}, if:{n_if}")
+
+            txt, n_banner = re.subn(
+              r"if\s*\(\s*promoLaunchDecided\s*\)\s*return@LaunchedEffect",
+              "return@LaunchedEffect",
+              txt
+            )
+            txt, n_banner_if = re.subn(
+              r"\bif\s*\(\s*promoBanner\s*!=\s*null\s*\)",
+              "if (false && promoBanner != null)",
+              txt
+            )
+            print(f"OK HomeScreen promoBanner -> launchDisabled:{n_banner}, ifDisabled:{n_banner_if}")
             hs.write_text(txt, encoding="utf-8")
 
+          # 3) MainActivity.kt: quitar Blog RSS Worker, checkForUpdate y aviso interno de notificaciones
           ma = pathlib.Path("androidApp/src/main/java/com/maxrave/simpmusic/MainActivity.kt")
           if ma.exists():
             txt = ma.read_text(encoding="utf-8")
-            pat = r"(blogNotificationEnabled\.collect\s*\{\s*enabled\s*->\s*if\s*\()enabled\s*==\s*DataStoreManager\.TRUE(\s*\))"
-            new_txt, n_rss = re.subn(pat, r"\1false && enabled == DataStoreManager.TRUE\2", txt)
-            if n_rss > 0:
-              ma.write_text(new_txt, encoding="utf-8")
-              print("OK MainActivity: Blog RSS Worker desactivado:", n_rss)
+            pat_rss = r"(blogNotificationEnabled\.collect\s*\{\s*enabled\s*->\s*if\s*\()enabled\s*==\s*DataStoreManager\.TRUE(\s*\))"
+            txt, n_rss = re.subn(pat_rss, r"\1false && enabled == DataStoreManager.TRUE\2", txt)
+            txt, n_upd = re.subn(
+              r"\bviewModel\.shouldCheckForUpdate\(\)",
+              "false && viewModel.shouldCheckForUpdate()",
+              txt
+            )
+            txt, n_notif_dlg = re.subn(
+              r"\bviewModel\.showNotificationPermissionDialog\(\)",
+              "Unit /* aviso notificaciones desactivado */",
+              txt
+            )
+            print(f"OK MainActivity -> blogRSS:{n_rss}, checkForUpdate:{n_upd}, notifDialog:{n_notif_dlg}")
+            ma.write_text(txt, encoding="utf-8")
+
+          # 4) Auditar si queda cualquier otra promo, aviso o mensaje del desarrollador
+          print("\n=== [AUDITORIA PROMOS RESTANTES] ===")
+          needles = ("footgun", "kotlin-footguns", "blogpromo", "promobanner", "give a star", "buymeacoffee", "ko-fi", "kofi", "simpmusic.org/blogs", "showreviewdialog", "showupdatedialog", "donationdialog", "sponsordialog")
+          shown = 0
+          for root_s in ["composeApp/src/commonMain/kotlin", "androidApp/src/main/java"]:
+            r = pathlib.Path(root_s)
+            if not r.exists():
+              continue
+            for f in sorted(r.rglob("*.kt")):
+              lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
+              for i, l in enumerate(lines):
+                low = l.lower()
+                if any(k in low for k in needles) and not l.strip().startswith("import "):
+                  print(f"{f}:{i+1}: {l.strip()[:140]}")
+                  shown += 1
+                  if shown >= 40:
+                    print("... (limite 40 lineas)")
+                    raise SystemExit(0)
           EOF
 
-      - name: Optimizar Release e intro encima de MainActivity
+      - name: Instalar intro nativa Compose y preparar Release
         run: |
           python3 - <<'EOF'
           import pathlib, re
 
-          # 1) Manifest: asegurar que MainActivity sea el lanzador directo
+          # 1) Manifest: MainActivity siempre como lanzador directo
           mf = pathlib.Path("androidApp/src/main/AndroidManifest.xml")
           if mf.exists():
             txt = mf.read_text(encoding="utf-8")
@@ -229,28 +232,696 @@ jobs:
             else:
               print("OK AndroidManifest: ya inicia MainActivity directo")
 
-          # 2) aldem_intro.html: evitar la pausa extra de 420ms antes de fundir a la app
-          intro_html = pathlib.Path("androidApp/src/main/assets/aldem_intro.html")
-          if intro_html.exists():
-            ht = intro_html.read_text(encoding="utf-8")
-            ht_new, n_ms = re.subn(
-              r'(window\.AldemBridge\.finishIntro\(\);\s*\}\s*\}\s*catch\s*\(e\)\s*\{\s*\}\s*\},\s*)420(\s*\);)',
-              r'\g<1>60\g<2>',
-              ht
-            )
-            if n_ms > 0:
-              intro_html.write_text(ht_new, encoding="utf-8")
-              print("OK aldem_intro.html: pausa negra reducida (420ms -> 60ms)")
-            else:
-              print("INFO aldem_intro.html: sin cambio en timeout finishIntro")
-          else:
-            print("AVISO: no se encontro androidApp/src/main/assets/aldem_intro.html")
+          # 2) Crear AldenIntroOverlay.kt (intro nativa Compose 100% centrada, cero WebView)
+          overlay_path = pathlib.Path("androidApp/src/main/java/com/maxrave/simpmusic/AldenIntroOverlay.kt")
+          overlay_lines = [
+            "package com.maxrave.simpmusic",
+            "",
+            "import androidx.compose.foundation.Canvas",
+            "import androidx.compose.foundation.background",
+            "import androidx.compose.foundation.clickable",
+            "import androidx.compose.foundation.interaction.MutableInteractionSource",
+            "import androidx.compose.foundation.layout.Arrangement",
+            "import androidx.compose.foundation.layout.Box",
+            "import androidx.compose.foundation.layout.Column",
+            "import androidx.compose.foundation.layout.Row",
+            "import androidx.compose.foundation.layout.Spacer",
+            "import androidx.compose.foundation.layout.fillMaxSize",
+            "import androidx.compose.foundation.layout.height",
+            "import androidx.compose.foundation.layout.navigationBarsPadding",
+            "import androidx.compose.foundation.layout.padding",
+            "import androidx.compose.foundation.layout.width",
+            "import androidx.compose.foundation.shape.RoundedCornerShape",
+            "import androidx.compose.foundation.text.BasicText",
+            "import androidx.compose.runtime.Composable",
+            "import androidx.compose.runtime.LaunchedEffect",
+            "import androidx.compose.runtime.getValue",
+            "import androidx.compose.runtime.mutableStateOf",
+            "import androidx.compose.runtime.remember",
+            "import androidx.compose.runtime.setValue",
+            "import androidx.compose.runtime.withFrameNanos",
+            "import androidx.compose.ui.Alignment",
+            "import androidx.compose.ui.Modifier",
+            "import androidx.compose.ui.draw.clip",
+            "import androidx.compose.ui.geometry.Offset",
+            "import androidx.compose.ui.graphics.Brush",
+            "import androidx.compose.ui.graphics.Color",
+            "import androidx.compose.ui.graphics.Path",
+            "import androidx.compose.ui.graphics.PathMeasure",
+            "import androidx.compose.ui.graphics.StrokeCap",
+            "import androidx.compose.ui.graphics.StrokeJoin",
+            "import androidx.compose.ui.graphics.drawscope.Stroke",
+            "import androidx.compose.ui.graphics.drawscope.withTransform",
+            "import androidx.compose.ui.graphics.graphicsLayer",
+            "import androidx.compose.ui.layout.onSizeChanged",
+            "import androidx.compose.ui.text.TextStyle",
+            "import androidx.compose.ui.text.font.FontWeight",
+            "import androidx.compose.ui.unit.dp",
+            "import androidx.compose.ui.unit.sp",
+            "import kotlin.math.PI",
+            "import kotlin.math.cos",
+            "import kotlin.math.hypot",
+            "import kotlin.math.max",
+            "import kotlin.math.min",
+            "import kotlin.math.sin",
+            "import kotlin.random.Random",
+            "",
+            "private class IntroBgStar(",
+            "    val nx: Float,",
+            "    val ny: Float,",
+            "    val r: Float,",
+            "    val a: Float,",
+            "    val speed: Float,",
+            "    val phase: Float,",
+            "    val cyan: Boolean",
+            ")",
+            "",
+            "private class IntroTrailPt(val x: Float, val y: Float, var life: Float)",
+            "",
+            "private class IntroSpark(",
+            "    var x: Float,",
+            "    var y: Float,",
+            "    var vx: Float,",
+            "    var vy: Float,",
+            "    var life: Float,",
+            "    val maxLife: Float,",
+            "    val size: Float,",
+            "    val color: Color",
+            ")",
+            "",
+            "private class IntroStrokeMeta(",
+            "    val path: Path,",
+            "    val length: Float,",
+            "    val start: Offset,",
+            "    val end: Offset",
+            ")",
+            "",
+            "private sealed class IntroSeg {",
+            "    class Draw(val meta: IntroStrokeMeta, val t0: Float, val t1: Float) : IntroSeg()",
+            "    class Hop(val from: Offset, val to: Offset, val t0: Float, val t1: Float) : IntroSeg()",
+            "}",
+            "",
+            "private fun introEaseInOut(t: Float): Float {",
+            "    return if (t < 0.5f) 2f * t * t else 1f - ((-2f * t + 2f) * (-2f * t + 2f)) / 2f",
+            "}",
+            "",
+            "private fun buildAldenPaths(): List<Path> {",
+            "    val p1 = Path().apply {",
+            "        moveTo(58f, 134f)",
+            "        cubicTo(76f, 98f, 98f, 54f, 118f, 34f)",
+            "        cubicTo(134f, 62f, 148f, 98f, 162f, 132f)",
+            "    }",
+            "    val p2 = Path().apply {",
+            "        moveTo(70f, 96f)",
+            "        cubicTo(100f, 90f, 132f, 88f, 162f, 90f)",
+            "    }",
+            "    val p3 = Path().apply {",
+            "        moveTo(174f, 126f)",
+            "        cubicTo(194f, 108f, 214f, 70f, 218f, 44f)",
+            "        cubicTo(220f, 28f, 204f, 28f, 198f, 44f)",
+            "        cubicTo(188f, 70f, 180f, 100f, 182f, 122f)",
+            "        cubicTo(184f, 136f, 202f, 136f, 220f, 120f)",
+            "    }",
+            "    val p4 = Path().apply {",
+            "        moveTo(274f, 92f)",
+            "        cubicTo(258f, 79f, 234f, 88f, 230f, 110f)",
+            "        cubicTo(227f, 128f, 242f, 138f, 258f, 132f)",
+            "        cubicTo(266f, 128f, 271f, 119f, 274f, 106f)",
+            "        cubicTo(279f, 80f, 288f, 54f, 293f, 38f)",
+            "        cubicTo(296f, 26f, 285f, 27f, 281f, 42f)",
+            "        cubicTo(274f, 68f, 271f, 100f, 273f, 122f)",
+            "        cubicTo(275f, 136f, 295f, 135f, 320f, 116f)",
+            "    }",
+            "    val p5 = Path().apply {",
+            "        moveTo(320f, 116f)",
+            "        cubicTo(338f, 108f, 360f, 96f, 362f, 88f)",
+            "        cubicTo(362f, 77f, 342f, 77f, 332f, 92f)",
+            "        cubicTo(320f, 109f, 322f, 129f, 339f, 134f)",
+            "        cubicTo(356f, 138f, 376f, 126f, 392f, 106f)",
+            "    }",
+            "    val p6 = Path().apply {",
+            "        moveTo(392f, 106f)",
+            "        cubicTo(398f, 96f, 405f, 86f, 408f, 86f)",
+            "        cubicTo(405f, 102f, 400f, 118f, 396f, 132f)",
+            "        cubicTo(410f, 104f, 430f, 82f, 452f, 86f)",
+            "        cubicTo(458f, 88f, 449f, 106f, 442f, 124f)",
+            "        cubicTo(439f, 135f, 458f, 140f, 482f, 135f)",
+            "        cubicTo(492f, 133f, 498f, 132f, 502f, 132f)",
+            "    }",
+            "    return listOf(p1, p2, p3, p4, p5, p6)",
+            "}",
+            "",
+            "@Composable",
+            "fun AldenIntroOverlay(onFinished: () -> Unit) {",
+            "    val introMs = 420f",
+            "    val drawTotalMs = 1750f",
+            "    val exitMs = 3250f",
+            "    val fadeMs = 420f",
+            "",
+            "    val bgStars = remember {",
+            "        val rng = Random(42)",
+            "        List(60) { idx ->",
+            "            IntroBgStar(",
+            "                nx = rng.nextFloat(),",
+            "                ny = rng.nextFloat(),",
+            "                r = 1.4f + rng.nextFloat() * 2.8f,",
+            "                a = 0.22f + rng.nextFloat() * 0.56f,",
+            "                speed = 1.6f + rng.nextFloat() * 2.8f,",
+            "                phase = rng.nextFloat() * (PI.toFloat() * 2f),",
+            "                cyan = idx % 5 == 0",
+            "            )",
+            "        }",
+            "    }",
+            "",
+            "    val timelineData = remember {",
+            "        val pm = PathMeasure()",
+            "        val metas = buildAldenPaths().map { path ->",
+            "            pm.setPath(path, false)",
+            "            val len = max(1f, pm.length)",
+            "            IntroStrokeMeta(path, len, pm.getPosition(0f), pm.getPosition(len))",
+            "        }",
+            "        val totalLen = metas.sumOf { it.length.toDouble() }.toFloat().coerceAtLeast(1f)",
+            "        val segs = ArrayList<IntroSeg>()",
+            "        var cursor = introMs",
+            "        metas.forEachIndexed { idx, meta ->",
+            "            if (idx > 0) {",
+            "                val prev = metas[idx - 1].end",
+            "                val dist = hypot(meta.start.x - prev.x, meta.start.y - prev.y)",
+            "                if (dist > 6f) {",
+            "                    val hop = (dist * 0.72f).coerceIn(48f, 80f)",
+            "                    segs.add(IntroSeg.Hop(prev, meta.start, cursor, cursor + hop))",
+            "                    cursor += hop",
+            "                }",
+            "            }",
+            "            val dur = max(120f, (meta.length / totalLen) * drawTotalMs)",
+            "            segs.add(IntroSeg.Draw(meta, cursor, cursor + dur))",
+            "            cursor += dur",
+            "        }",
+            "        Pair(segs, cursor)",
+            "    }",
+            "    val segments = timelineData.first",
+            "    val drawEndMs = timelineData.second",
+            "",
+            "    val segPath = remember { Path() }",
+            "    val starPath = remember { Path() }",
+            "    val sheenPath = remember { Path() }",
+            "    val pmDraw = remember { PathMeasure() }",
+            "    val trail = remember { ArrayList<IntroTrailPt>(40) }",
+            "    val particles = remember { ArrayList<IntroSpark>(180) }",
+            "    val sparkColors = remember {",
+            "        arrayOf(Color.White, Color(0xFFBAE6FD), Color(0xFF38BDF8), Color(0xFF1ED760))",
+            "    }",
+            "",
+            "    var canvasW by remember { mutableStateOf(0f) }",
+            "    var canvasH by remember { mutableStateOf(0f) }",
+            "    var elapsedMs by remember { mutableStateOf(0f) }",
+            "    var exiting by remember { mutableStateOf(false) }",
+            "    var exitStartMs by remember { mutableStateOf(0f) }",
+            "    var litDone by remember { mutableStateOf(false) }",
+            "    var headX by remember { mutableStateOf(0f) }",
+            "    var headY by remember { mutableStateOf(0f) }",
+            "    var hasHead by remember { mutableStateOf(false) }",
+            "    var headAlpha by remember { mutableStateOf(1f) }",
+            "",
+            "    fun spawnSparks(x: Float, y: Float, count: Int, speedMult: Float) {",
+            "        for (i in 0 until count) {",
+            "            if (particles.size > 170) particles.removeAt(0)",
+            "            val angle = Random.nextFloat() * PI.toFloat() * 2f",
+            "            val speed = (1.1f + Random.nextFloat() * 4.2f) * speedMult",
+            "            particles.add(",
+            "                IntroSpark(",
+            "                    x = x,",
+            "                    y = y,",
+            "                    vx = cos(angle) * speed,",
+            "                    vy = sin(angle) * speed - 0.35f,",
+            "                    life = 0f,",
+            "                    maxLife = 24f + Random.nextFloat() * 24f,",
+            "                    size = 2.0f + Random.nextFloat() * 4.2f,",
+            "                    color = sparkColors[Random.nextInt(sparkColors.size)]",
+            "                )",
+            "            )",
+            "        }",
+            "    }",
+            "",
+            "    LaunchedEffect(Unit) {",
+            "        while (canvasW <= 0f || canvasH <= 0f) {",
+            "            withFrameNanos { }",
+            "        }",
+            "        val startNs = withFrameNanos { it }",
+            "        var lastNs = startNs",
+            "        while (true) {",
+            "            val nowNs = withFrameNanos { it }",
+            "            val dtMs = ((nowNs - lastNs) / 1_000_000f).coerceIn(0f, 48f)",
+            "            val elapsed = (nowNs - startNs) / 1_000_000f",
+            "            lastNs = nowNs",
+            "",
+            "            val w = canvasW",
+            "            val h = canvasH",
+            "            val scale = min(w * 0.90f / 560f, h * 0.25f / 190f)",
+            "            val ox = (w - 560f * scale) / 2f",
+            "            val oy = h * 0.45f - 88f * scale",
+            "",
+            "            var hx = 0f",
+            "            var hy = 0f",
+            "            var drawH = false",
+            "            var hAlpha = 1f",
+            "",
+            "            if (elapsed < introMs) {",
+            "                val p = introEaseInOut((elapsed / introMs).coerceIn(0f, 1f))",
+            "                val sx = -40f",
+            "                val sy = h * 0.22f",
+            "                val ex = ox + 58f * scale",
+            "                val ey = oy + 134f * scale",
+            "                val cx = w * 0.16f",
+            "                val cy = ey - 180f",
+            "                val inv = 1f - p",
+            "                hx = inv * inv * sx + 2f * inv * p * cx + p * p * ex",
+            "                hy = inv * inv * sy + 2f * inv * p * cy + p * p * ey",
+            "                drawH = true",
+            "                spawnSparks(hx, hy, 1, 0.85f)",
+            "            } else if (elapsed <= drawEndMs) {",
+            "                for (seg in segments) {",
+            "                    when (seg) {",
+            "                        is IntroSeg.Draw -> {",
+            "                            if (elapsed >= seg.t0 && elapsed <= seg.t1) {",
+            "                                val p = ((elapsed - seg.t0) / (seg.t1 - seg.t0)).coerceIn(0f, 1f)",
+            "                                val e = introEaseInOut(p)",
+            "                                pmDraw.setPath(seg.meta.path, false)",
+            "                                val pt = pmDraw.getPosition(seg.meta.length * e)",
+            "                                hx = ox + pt.x * scale",
+            "                                hy = oy + pt.y * scale",
+            "                                drawH = true",
+            "                                spawnSparks(hx, hy, 1, 0.65f)",
+            "                            }",
+            "                        }",
+            "                        is IntroSeg.Hop -> {",
+            "                            if (elapsed >= seg.t0 && elapsed < seg.t1) {",
+            "                                val p = introEaseInOut(((elapsed - seg.t0) / (seg.t1 - seg.t0)).coerceIn(0f, 1f))",
+            "                                val fx = ox + seg.from.x * scale",
+            "                                val fy = oy + seg.from.y * scale",
+            "                                val tx = ox + seg.to.x * scale",
+            "                                val ty = oy + seg.to.y * scale",
+            "                                hx = fx + (tx - fx) * p",
+            "                                hy = fy + (ty - fy) * p - sin(p * PI.toFloat()) * 32f",
+            "                                drawH = true",
+            "                            }",
+            "                        }",
+            "                    }",
+            "                }",
+            "            } else {",
+            "                val tipX = ox + 502f * scale",
+            "                val tipY = oy + 132f * scale",
+            "                if (!litDone) {",
+            "                    litDone = true",
+            "                    spawnSparks(tipX, tipY, 32, 1.75f)",
+            "                }",
+            "                val after = elapsed - drawEndMs",
+            "                hAlpha = (1f - after / 320f).coerceIn(0f, 1f)",
+            "                if (hAlpha > 0.01f) {",
+            "                    hx = tipX",
+            "                    hy = tipY",
+            "                    drawH = true",
+            "                }",
+            "            }",
+            "",
+            "            if (drawH) {",
+            "                trail.add(IntroTrailPt(hx, hy, 1f))",
+            "                if (trail.size > 34) trail.removeAt(0)",
+            "            }",
+            "            val decay = dtMs * 0.0036f",
+            "            for (i in trail.size - 1 downTo 0) {",
+            "                trail[i].life -= decay",
+            "                if (trail[i].life <= 0f) trail.removeAt(i)",
+            "            }",
+            "            val frameStep = (dtMs / 16.666f).coerceIn(0.25f, 2.5f)",
+            "            for (i in particles.size - 1 downTo 0) {",
+            "                val sp = particles[i]",
+            "                sp.life += frameStep",
+            "                if (sp.life >= sp.maxLife) {",
+            "                    particles.removeAt(i)",
+            "                } else {",
+            "                    sp.x += sp.vx * frameStep",
+            "                    sp.y += sp.vy * frameStep",
+            "                    sp.vx *= 0.96f",
+            "                    sp.vy *= 0.96f",
+            "                }",
+            "            }",
+            "",
+            "            headX = hx",
+            "            headY = hy",
+            "            hasHead = drawH",
+            "            headAlpha = hAlpha",
+            "            elapsedMs = elapsed",
+            "",
+            "            if (!exiting && elapsed >= exitMs) {",
+            "                exiting = true",
+            "                exitStartMs = elapsed",
+            "            }",
+            "            if (exiting && elapsed >= exitStartMs + fadeMs) {",
+            "                onFinished()",
+            "                break",
+            "            }",
+            "        }",
+            "    }",
+            "",
+            "    val fadeOutProgress = if (exiting) ((elapsedMs - exitStartMs) / fadeMs).coerceIn(0f, 1f) else 0f",
+            "    val overlayAlpha = 1f - introEaseInOut(fadeOutProgress)",
+            "    val contentScale = 1f + 0.05f * introEaseInOut(fadeOutProgress)",
+            "    val litProgress = if (elapsedMs > drawEndMs) ((elapsedMs - drawEndMs) / 520f).coerceIn(0f, 1f) else 0f",
+            "    val litEase = introEaseInOut(litProgress)",
+            "    val tSec = elapsedMs * 0.001f",
+            "",
+            "    Box(",
+            "        modifier = Modifier",
+            "            .fillMaxSize()",
+            "            .onSizeChanged { sz ->",
+            "                canvasW = sz.width.toFloat()",
+            "                canvasH = sz.height.toFloat()",
+            "            }",
+            "            .graphicsLayer { alpha = overlayAlpha }",
+            "            .background(Color.Black)",
+            "            .clickable(",
+            "                interactionSource = remember { MutableInteractionSource() },",
+            "                indication = null",
+            "            ) {",
+            "                if (!exiting) {",
+            "                    exiting = true",
+            "                    exitStartMs = elapsedMs",
+            "                }",
+            "            }",
+            "    ) {",
+            "        Canvas(",
+            "            modifier = Modifier",
+            "                .fillMaxSize()",
+            "                .graphicsLayer {",
+            "                    scaleX = contentScale",
+            "                    scaleY = contentScale",
+            "                }",
+            "        ) {",
+            "            val w = size.width",
+            "            val h = size.height",
+            "            if (w <= 0f || h <= 0f) return@Canvas",
+            "            val scale = min(w * 0.90f / 560f, h * 0.25f / 190f)",
+            "            val ox = (w - 560f * scale) / 2f",
+            "            val oy = h * 0.45f - 88f * scale",
+            "",
+            "            // Fondo radial suave + aura central",
+            "            drawRect(",
+            "                brush = Brush.radialGradient(",
+            "                    colors = listOf(",
+            "                        Color(0xFF38BDF8).copy(alpha = 0.14f),",
+            "                        Color(0xFF1DB954).copy(alpha = 0.05f),",
+            "                        Color.Transparent",
+            "                    ),",
+            "                    center = Offset(w * 0.5f, h * 0.45f),",
+            "                    radius = max(1f, w * 0.68f)",
+            "                )",
+            "            )",
+            "            val auraPulse = if (elapsedMs > drawEndMs) 1.0f + 0.12f * sin((tSec - drawEndMs * 0.001f) * 2.4f) else 0.85f",
+            "            val auraAlpha = 0.25f + 0.75f * litEase",
+            "            drawCircle(",
+            "                brush = Brush.radialGradient(",
+            "                    colors = listOf(",
+            "                        Color(0xFF38BDF8).copy(alpha = 0.24f * auraAlpha),",
+            "                        Color(0xFF1DB954).copy(alpha = 0.09f * auraAlpha),",
+            "                        Color.Transparent",
+            "                    ),",
+            "                    center = Offset(w * 0.5f, h * 0.45f),",
+            "                    radius = max(1f, min(w, h) * 0.42f * auraPulse)",
+            "                ),",
+            "                radius = max(1f, min(w, h) * 0.42f * auraPulse),",
+            "                center = Offset(w * 0.5f, h * 0.45f)",
+            "            )",
+            "",
+            "            // Estrellas de fondo repartidas en TODA la pantalla",
+            "            for (s in bgStars) {",
+            "                val twinkle = 0.55f + 0.45f * sin(tSec * s.speed + s.phase)",
+            "                val col = if (s.cyan) Color(0xFFBAE6FD) else Color.White",
+            "                drawCircle(",
+            "                    color = col.copy(alpha = (s.a * twinkle).coerceIn(0f, 1f)),",
+            "                    radius = s.r,",
+            "                    center = Offset(s.nx * w, s.ny * h)",
+            "                )",
+            "            }",
+            "",
+            "            // Trazos caligraficos Alden",
+            "            withTransform({",
+            "                translate(left = ox, top = oy)",
+            "                scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)",
+            "            }) {",
+            "                val inkBrush = Brush.horizontalGradient(",
+            "                    colors = listOf(",
+            "                        Color.White,",
+            "                        Color(0xFFBAE6FD),",
+            "                        Color(0xFF38BDF8),",
+            "                        Color(0xFFE0F2FE),",
+            "                        Color(0xFF1ED760)",
+            "                    ),",
+            "                    startX = 48f,",
+            "                    endX = 510f",
+            "                )",
+            "                for (seg in segments) {",
+            "                    if (seg !is IntroSeg.Draw) continue",
+            "                    if (elapsedMs >= seg.t1) {",
+            "                        drawPath(",
+            "                            path = seg.meta.path,",
+            "                            brush = inkBrush,",
+            "                            alpha = 0.22f,",
+            "                            style = Stroke(width = 16f, cap = StrokeCap.Round, join = StrokeJoin.Round)",
+            "                        )",
+            "                        drawPath(",
+            "                            path = seg.meta.path,",
+            "                            brush = inkBrush,",
+            "                            style = Stroke(width = 6.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)",
+            "                        )",
+            "                    } else if (elapsedMs >= seg.t0) {",
+            "                        val p = ((elapsedMs - seg.t0) / (seg.t1 - seg.t0)).coerceIn(0f, 1f)",
+            "                        val e = introEaseInOut(p)",
+            "                        segPath.reset()",
+            "                        pmDraw.setPath(seg.meta.path, false)",
+            "                        pmDraw.getSegment(0f, seg.meta.length * e, segPath, true)",
+            "                        drawPath(",
+            "                            path = segPath,",
+            "                            brush = inkBrush,",
+            "                            alpha = 0.22f,",
+            "                            style = Stroke(width = 16f, cap = StrokeCap.Round, join = StrokeJoin.Round)",
+            "                        )",
+            "                        drawPath(",
+            "                            path = segPath,",
+            "                            brush = inkBrush,",
+            "                            style = Stroke(width = 6.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)",
+            "                        )",
+            "                    }",
+            "                }",
+            "",
+            "                // Estrella de 4 puntas al final del trazo",
+            "                if (litEase > 0.01f) {",
+            "                    val twinkle = 1f + 0.16f * sin((tSec - drawEndMs * 0.001f) * 3.1f)",
+            "                    val sr = 15.5f * litEase * twinkle",
+            "                    val cx = 502f",
+            "                    val cy = 132f",
+            "                    starPath.reset()",
+            "                    starPath.moveTo(cx, cy - sr)",
+            "                    starPath.cubicTo(cx + sr * 0.14f, cy - sr * 0.14f, cx + sr * 0.14f, cy - sr * 0.14f, cx + sr, cy)",
+            "                    starPath.cubicTo(cx + sr * 0.14f, cy + sr * 0.14f, cx + sr * 0.14f, cy + sr * 0.14f, cx, cy + sr)",
+            "                    starPath.cubicTo(cx - sr * 0.14f, cy + sr * 0.14f, cx - sr * 0.14f, cy + sr * 0.14f, cx - sr, cy)",
+            "                    starPath.cubicTo(cx - sr * 0.14f, cy - sr * 0.14f, cx - sr * 0.14f, cy - sr * 0.14f, cx, cy - sr)",
+            "                    starPath.close()",
+            "                    drawPath(",
+            "                        path = starPath,",
+            "                        brush = Brush.linearGradient(",
+            "                            colors = listOf(Color.White, Color(0xFFE0F2FE), Color(0xFF38BDF8)),",
+            "                            start = Offset(cx - sr, cy - sr),",
+            "                            end = Offset(cx + sr, cy + sr)",
+            "                        ),",
+            "                        alpha = litEase",
+            "                    )",
+            "                }",
+            "",
+            "                // Barrido de brillo tipo cristal al terminar de escribir",
+            "                val sheenElapsed = elapsedMs - drawEndMs - 60f",
+            "                if (sheenElapsed in 0f..900f) {",
+            "                    val sp = (sheenElapsed / 900f).coerceIn(0f, 1f)",
+            "                    val sx = -90f + sp * 700f",
+            "                    val fade = sin(sp * PI.toFloat()).coerceIn(0f, 1f)",
+            "                    sheenPath.reset()",
+            "                    sheenPath.moveTo(sx, 10f)",
+            "                    sheenPath.lineTo(sx + 92f, 10f)",
+            "                    sheenPath.lineTo(sx + 38f, 165f)",
+            "                    sheenPath.lineTo(sx - 54f, 165f)",
+            "                    sheenPath.close()",
+            "                    drawPath(",
+            "                        path = sheenPath,",
+            "                        brush = Brush.horizontalGradient(",
+            "                            colors = listOf(",
+            "                                Color.Transparent,",
+            "                                Color(0xFFE0F2FE).copy(alpha = 0.22f * fade),",
+            "                                Color.Transparent",
+            "                            ),",
+            "                            startX = sx - 54f,",
+            "                            endX = sx + 92f",
+            "                        )",
+            "                    )",
+            "                }",
+            "            }",
+            "",
+            "            // Cola luminosa del cometa",
+            "            if (trail.size >= 2) {",
+            "                for (i in 1 until trail.size) {",
+            "                    val a = trail[i - 1]",
+            "                    val b = trail[i]",
+            "                    val f = b.life.coerceIn(0f, 1f)",
+            "                    if (f <= 0f) continue",
+            "                    drawLine(",
+            "                        color = Color(0xFF38BDF8).copy(alpha = f * 0.42f),",
+            "                        start = Offset(a.x, a.y),",
+            "                        end = Offset(b.x, b.y),",
+            "                        strokeWidth = 18f * f,",
+            "                        cap = StrokeCap.Round",
+            "                    )",
+            "                    drawLine(",
+            "                        color = Color.White.copy(alpha = f * 0.90f),",
+            "                        start = Offset(a.x, a.y),",
+            "                        end = Offset(b.x, b.y),",
+            "                        strokeWidth = 5.2f * f,",
+            "                        cap = StrokeCap.Round",
+            "                    )",
+            "                }",
+            "            }",
+            "",
+            "            // Chispas",
+            "            for (sp in particles) {",
+            "                val fade = (1f - sp.life / sp.maxLife).coerceIn(0f, 1f)",
+            "                drawCircle(",
+            "                    color = sp.color.copy(alpha = fade * 0.95f),",
+            "                    radius = sp.size * (0.45f + fade * 0.55f),",
+            "                    center = Offset(sp.x, sp.y)",
+            "                )",
+            "            }",
+            "",
+            "            // Cabeza de la estrella fugaz",
+            "            if (hasHead && headAlpha > 0.01f) {",
+            "                val head = Offset(headX, headY)",
+            "                drawCircle(",
+            "                    brush = Brush.radialGradient(",
+            "                        colors = listOf(",
+            "                            Color.White.copy(alpha = 0.98f * headAlpha),",
+            "                            Color(0xFFBAE6FD).copy(alpha = 0.72f * headAlpha),",
+            "                            Color(0xFF38BDF8).copy(alpha = 0.28f * headAlpha),",
+            "                            Color.Transparent",
+            "                        ),",
+            "                        center = head,",
+            "                        radius = 48f",
+            "                    ),",
+            "                    radius = 48f,",
+            "                    center = head",
+            "                )",
+            "                drawLine(",
+            "                    color = Color.White.copy(alpha = 0.85f * headAlpha),",
+            "                    start = Offset(headX - 20f, headY),",
+            "                    end = Offset(headX + 20f, headY),",
+            "                    strokeWidth = 2.6f,",
+            "                    cap = StrokeCap.Round",
+            "                )",
+            "                drawLine(",
+            "                    color = Color.White.copy(alpha = 0.85f * headAlpha),",
+            "                    start = Offset(headX, headY - 20f),",
+            "                    end = Offset(headX, headY + 20f),",
+            "                    strokeWidth = 2.6f,",
+            "                    cap = StrokeCap.Round",
+            "                )",
+            "            }",
+            "        }",
+            "",
+            "        // Subtitulo y barras ecualizadoras justo debajo de Alden",
+            "        Column(",
+            "            modifier = Modifier",
+            "                .align(Alignment.Center)",
+            "                .padding(top = 135.dp)",
+            "                .graphicsLayer {",
+            "                    alpha = litEase",
+            "                    translationY = (1f - litEase) * 24f",
+            "                    scaleX = contentScale",
+            "                    scaleY = contentScale",
+            "                },",
+            "            horizontalAlignment = Alignment.CenterHorizontally",
+            "        ) {",
+            "            BasicText(",
+            '                text = "ALDEN",',
+            "                modifier = Modifier.padding(start = 7.dp),",
+            "                style = TextStyle(",
+            "                    brush = Brush.linearGradient(",
+            "                        colors = listOf(",
+            "                            Color.White,",
+            "                            Color(0xFFBAE6FD),",
+            "                            Color(0xFF38BDF8),",
+            "                            Color(0xFF1ED760)",
+            "                        )",
+            "                    ),",
+            "                    fontSize = 16.sp,",
+            "                    fontWeight = FontWeight.ExtraBold,",
+            "                    letterSpacing = 7.sp",
+            "                )",
+            "            )",
+            "            Spacer(modifier = Modifier.height(7.dp))",
+            "            BasicText(",
+            '                text = "MUSIC EXPERIENCE",',
+            "                modifier = Modifier.padding(start = 3.dp),",
+            "                style = TextStyle(",
+            "                    color = Color.White.copy(alpha = 0.68f),",
+            "                    fontSize = 10.5.sp,",
+            "                    fontWeight = FontWeight.SemiBold,",
+            "                    letterSpacing = 3.sp",
+            "                )",
+            "            )",
+            "            Spacer(modifier = Modifier.height(18.dp))",
+            "            Row(",
+            "                horizontalArrangement = Arrangement.spacedBy(4.dp),",
+            "                verticalAlignment = Alignment.CenterVertically,",
+            "                modifier = Modifier.height(18.dp)",
+            "            ) {",
+            "                val barColors = listOf(Color(0xFF1ED760), Color(0xFF38BDF8), Color(0xFF1ED760), Color(0xFFE0F2FE))",
+            "                barColors.forEachIndexed { idx, col ->",
+            "                    val phase = tSec * 6.5f - idx * 1.15f",
+            "                    val norm = 0.5f + 0.5f * sin(phase)",
+            "                    val bh = (5f + 12f * norm).dp",
+            "                    Box(",
+            "                        modifier = Modifier",
+            "                            .width(3.dp)",
+            "                            .height(bh)",
+            "                            .clip(RoundedCornerShape(3.dp))",
+            "                            .background(col.copy(alpha = 0.65f + 0.35f * norm))",
+            "                    )",
+            "                }",
+            "            }",
+            "        }",
+            "",
+            "        // Aviso discreto abajo",
+            "        val skipAlpha = ((elapsedMs - 850f) / 600f).coerceIn(0f, 1f)",
+            "        BasicText(",
+            '            text = "TOCA PARA ENTRAR",',
+            "            modifier = Modifier",
+            "                .align(Alignment.BottomCenter)",
+            "                .navigationBarsPadding()",
+            "                .padding(bottom = 28.dp)",
+            "                .graphicsLayer { alpha = skipAlpha * 0.45f },",
+            "            style = TextStyle(",
+            "                color = Color.White,",
+            "                fontSize = 11.sp,",
+            "                letterSpacing = 1.6.sp",
+            "            )",
+            "        )",
+            "    }",
+            "}",
+            "",
+          ]
+          overlay_path.write_text("\n".join(overlay_lines), encoding="utf-8")
+          print("OK AldenIntroOverlay.kt creado:", overlay_path)
 
-          # 3) MainActivity.kt: quitar checkOfficialBuild y montar intro encima de App(viewModel)
+          # 3) MainActivity.kt: quitar checkOfficialBuild y mostrar AldenIntroOverlay encima de App(viewModel)
           ma = pathlib.Path("androidApp/src/main/java/com/maxrave/simpmusic/MainActivity.kt")
           if ma.exists():
             txt = ma.read_text(encoding="utf-8")
-
             txt, n_off = re.subn(
               r'if\s*\(\s*!BuildConfig\.DEBUG\s*\)\s*(viewModel\.checkOfficialBuild\b)',
               r'if (false && !BuildConfig.DEBUG) \1',
@@ -267,7 +938,7 @@ jobs:
               )
               print("OK MainActivity: import fillMaxSize:", n_imp)
 
-            overlay = "\n".join([
+            new_set_content = "\n".join([
               "setContent {",
               "            val showIntro = androidx.compose.runtime.remember {",
               "                androidx.compose.runtime.mutableStateOf(savedInstanceState == null)",
@@ -277,100 +948,19 @@ jobs:
               "            ) {",
               "                App(viewModel)",
               "                if (showIntro.value) {",
-              "                    androidx.compose.ui.viewinterop.AndroidView(",
-              "                        modifier = androidx.compose.ui.Modifier.fillMaxSize(),",
-              "                        factory = { ctx ->",
-              "                            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())",
-              "                            var closed = false",
-              "                            val wv = android.webkit.WebView(ctx)",
-              "                            val closeIntro = {",
-              "                                if (!closed) {",
-              "                                    closed = true",
-              "                                    wv.animate()",
-              "                                        .alpha(0f)",
-              "                                        .setDuration(380L)",
-              "                                        .withEndAction {",
-              "                                            showIntro.value = false",
-              "                                        }",
-              "                                        .start()",
-              "                                }",
-              "                            }",
-              "                            val fallback = Runnable { closeIntro() }",
-              "                            wv.tag = Pair(mainHandler, fallback)",
-              "                            wv.setBackgroundColor(android.graphics.Color.BLACK)",
-              "                            wv.webViewClient = android.webkit.WebViewClient()",
-              "                            wv.webChromeClient = android.webkit.WebChromeClient()",
-              "                            wv.settings.javaScriptEnabled = true",
-              "                            wv.settings.domStorageEnabled = true",
-              "                            wv.settings.mediaPlaybackRequiresUserGesture = false",
-              "                            wv.addJavascriptInterface(",
-              "                                AldemOverlayBridge {",
-              "                                    mainHandler.post { closeIntro() }",
-              "                                },",
-              '                                "AldemBridge"',
-              "                            )",
-              '                            wv.loadUrl("file:///android_asset/aldem_intro.html")',
-              "                            mainHandler.postDelayed(fallback, 4500L)",
-              "                            wv",
-              "                        },",
-              "                        onRelease = { wv ->",
-              "                            val meta = wv.tag as? Pair<*, *>",
-              "                            val h = meta?.first as? android.os.Handler",
-              "                            val r = meta?.second as? Runnable",
-              "                            if (h != null && r != null) h.removeCallbacks(r)",
-              "                            wv.animate().cancel()",
-              '                            wv.removeJavascriptInterface("AldemBridge")',
-              "                            wv.stopLoading()",
-              "                            wv.destroy()",
-              "                        }",
+              "                    AldenIntroOverlay(",
+              "                        onFinished = { showIntro.value = false }",
               "                    )",
               "                }",
               "            }",
               "        }",
             ])
             pat_sc = r'setContent\s*\{\s*App\s*\(\s*viewModel\s*\)\s*\}'
-            txt, n_sc = re.subn(pat_sc, lambda _: overlay, txt, count=1)
-            print("OK MainActivity: intro superpuesta en setContent:", n_sc)
-
-            if n_sc > 0 and "class AldemOverlayBridge" not in txt:
-              bridge = "\n".join([
-                "",
-                "",
-                "class AldemOverlayBridge(private val onFinish: () -> Unit) {",
-                "    @android.webkit.JavascriptInterface",
-                "    fun finishIntro() {",
-                "        onFinish()",
-                "    }",
-                "}",
-                "",
-              ])
-              txt += bridge
-              print("OK MainActivity: AldemOverlayBridge agregado")
-
+            txt, n_sc = re.subn(pat_sc, lambda _: new_set_content, txt, count=1)
+            print("OK MainActivity: AldenIntroOverlay montado en setContent:", n_sc)
             ma.write_text(txt, encoding="utf-8")
 
-          # 4) ProGuard: proteger el puente JavaScript cuando R8 optimice Release
-          pr = pathlib.Path("androidApp/proguard-rules.pro")
-          if pr.exists():
-            pt = pr.read_text(encoding="utf-8")
-            if "AldemOverlayBridge" not in pt:
-              if not pt.endswith("\n"):
-                pt += "\n"
-              pg = "\n".join([
-                "",
-                "# AldemMusic intro JS bridge",
-                "-keep class com.maxrave.simpmusic.AldemOverlayBridge { *; }",
-                "-keep class com.maxrave.simpmusic.AldemIntroActivity { *; }",
-                "-keep class com.maxrave.simpmusic.AldemIntroActivity$** { *; }",
-                "-keepclassmembers class * {",
-                "    @android.webkit.JavascriptInterface <methods>;",
-                "}",
-                "",
-              ])
-              pr.write_text(pt + pg, encoding="utf-8")
-              print("OK proguard-rules.pro: reglas JS bridge agregadas")
-
-          # 5) androidApp/build.gradle.kts: firmar Release con keystore debug para poder instalarlo
+          # 4) androidApp/build.gradle.kts: firmar Release con keystore debug para poder instalarlo
           g = pathlib.Path("androidApp/build.gradle.kts")
           if g.exists():
             gt = g.read_text(encoding="utf-8")
